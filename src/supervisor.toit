@@ -35,6 +35,9 @@ BUCKET-NAME ::= "porta"
 INVENTORY-KEY ::= "inventory"
 POLL-INTERVAL-KEY ::= "poll_interval_s"
 CONSOLE-KEY ::= "console_forward"
+POWER-MODE-KEY ::= "power_mode"
+POWER-MODE-DEEP-SLEEP ::= "deep-sleep"
+POWER-MODE-ALWAYS-ON ::= "always-on"
 
 /**
 One supervisor wake: identify, poll the gateway if due (drain commands → apply →
@@ -128,6 +131,10 @@ poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string poll-inte
         on := command.args.get "on" --if-absent=: false
         bucket[CONSOLE-KEY] = on
         print "supervisor: console-forward now $on"
+      else if command.is-set-power-mode:
+        mode := command.mode
+        bucket[POWER-MODE-KEY] = mode
+        print "supervisor: power mode now $mode"
       else if command.is-set:
         config := load-config bucket
         set-config config command.app command.config-key command.config-value
