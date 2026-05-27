@@ -38,16 +38,19 @@ REPORT-INTERVAL-S ::= 60
 LINK-CAP-S ::= 15
 POLL-CAP-S ::= 30
 FLUSH-CAP-S ::= 20
+/** Cap on awaiting a wedged payload's stop before proceeding to restart it. */
+STOP-CAP-S ::= 10
 /** HW-watchdog margin beyond the worst-case feed gap (seconds). */
 WD-MARGIN-S ::= 30
 /**
 Derived: the HW watchdog is fed once per loop iteration, so its timeout must exceed
   the longest legitimate gap between feeds — a full window's sleep plus every per-step
-  cap — plus margin. Never a magic number.
+  cap (including a single payload stop) — plus margin. Never a magic number.
 */
-WD-TIMEOUT-MS ::= (REPORT-INTERVAL-S + LINK-CAP-S + POLL-CAP-S + FLUSH-CAP-S + WD-MARGIN-S) * 1000
+WD-TIMEOUT-MS ::= (REPORT-INTERVAL-S + LINK-CAP-S + POLL-CAP-S + STOP-CAP-S + FLUSH-CAP-S + WD-MARGIN-S) * 1000
 LINK-CAP ::= Duration --s=LINK-CAP-S
 POLL-CAP ::= Duration --s=POLL-CAP-S
+STOP-CAP ::= Duration --s=STOP-CAP-S
 FLUSH-CAP ::= Duration --s=FLUSH-CAP-S
 REPORT-INTERVAL ::= Duration --s=REPORT-INTERVAL-S
 
@@ -264,15 +267,17 @@ run-always-on bucket/storage.Bucket inventory/Inventory id/string poll-interval-
 
 /**
 Restarts every managed payload whose checkin is overdue: stop the old container, start
-  a fresh one from the same image, adopt its new gid. Best-effort and bounded by the
-  registry's restart cap (after which `expired` stops returning it).
+  a fresh one from the same image, adopt its new gid. The stop is bounded and
+  best-effort — a wedged payload that won't terminate promptly, or one that already
+  exited (throws CLOSED), must neither stall the loop nor abort the restart below.
+  Bounded by the registry's restart cap (after which `expired` stops returning it).
 */
 sweep-watchdog wd/WatchdogServiceProvider managed/Map inventory/Inventory -> none:
   (wd.expired Time.monotonic-us).do: | name/string |
     print "supervisor: payload $name missed its checkin — restarting"
     catch --trace:
       old/containers.Container? := managed.get name
-      if old: old.stop
+      if old: catch: with-timeout STOP-CAP: old.stop
       a/InstalledApp? := inventory.apps.get name
       if a:
         fresh := containers.start a.id
