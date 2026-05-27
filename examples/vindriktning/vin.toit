@@ -1,39 +1,53 @@
-// device/vin.toit — VINDRIKTNING (PM1006) air-quality payload. boot × run-once:
-// per wake read 8 PM2.5 samples, report the olympic (trimmed) mean, return. The
-// supervisor waits on this run-once container (under MAX-AWAKE) then deep-sleeps.
-// Telemetry forwarding must be on (`gateway device set-console --on`) for the value
-// to ship to the gateway.
+// examples/vindriktning/vin.toit — VINDRIKTNING (PM1006) air-quality payload, run-loop.
+// A reader task fills a bounded window from the (bursty) PM1006; a report task every
+// REPORT-INTERVAL ships the olympic (trimmed) mean and checks in to the supervisor's
+// WatchdogService — but only when a frame has arrived since the last checkin, so the
+// heartbeat reflects real sensor liveness and cannot lie. Telemetry forwarding must be
+// on (`gateway device set-console --on`) for values to ship.
 //
-// Uses the hardware-proven .vindriktning driver (preamble-synced PM1006 reader).
-//
-// LED feedback (single LED on LED-PIN, active-low): idle off, a 40ms ON pulse as each
-// frame arrives. So ~8 visible flashes => frames flowing; dark => no frames (the
-// supervisor's MAX-AWAKE cap ends the wake either way).
+// Always-on payload: never returns. Install with --lifecycle=run-loop on an always-on
+// node. LED (active-low, LED-PIN): idle off, 40ms ON pulse as each frame arrives.
 import gpio
 import .vindriktning show Vindriktning
 import .olympic show olympic-mean
+import .window show Window
 import nodus.telemetry_service show TelemetryServiceClient
+import nodus.watchdog_service show WatchdogServiceClient
 
-RX-PIN ::= 21     // PM1006 TX -> ESP32 RX (matches the vindriktning module wiring).
-LED-PIN ::= 13    // Sampling-feedback LED, active-low (set 0 = on).
-SAMPLES ::= 8
+RX-PIN ::= 21
+LED-PIN ::= 13
+WINDOW-CAP ::= 16              // ~3-4x expected frames per interval (bursty/sparse).
+REPORT-INTERVAL ::= Duration --s=60
+CHECKIN-DEADLINE-MS ::= 200_000
 
 main:
   led := gpio.Pin LED-PIN --output
-  led.set 1                       // active-low: OFF — idle
+  led.set 1                   // active-low: OFF — idle
   sensor := Vindriktning RX-PIN
-  samples := []
-  SAMPLES.repeat:
-    sensor.next                   // blocks until a valid preamble-framed reading
-    samples.add sensor.air-quality
-    led.set 0; sleep --ms=40; led.set 1   // 40ms ON pulse to mark each received frame
-  led.close                       // leaves the pin released (off)
+  window := Window WINDOW-CAP
+  frame-since-checkin := false
 
-  pm25 := olympic-mean samples
+  task::                      // reader: fill the window, flag liveness
+    while true:
+      if sensor.next:
+        window.add sensor.air-quality
+        frame-since-checkin = true
+        led.set 0; sleep --ms=40; led.set 1
 
   tel := TelemetryServiceClient
   tel.open
-  tel.log "vin: pm25=$pm25 (olympic of $SAMPLES)"
-  tel.report "pm25" pm25
-  tel.close
-  print "vin: done (pm25=$pm25)"
+  wd := WatchdogServiceClient
+  wd.open
+  // register returns false until the supervisor has tracked this container (startup/
+  // restart race) — retry until it sticks, then check in periodically.
+  while not (wd.register CHECKIN-DEADLINE-MS): sleep --ms=100
+
+  while true:                 // report task
+    sleep REPORT-INTERVAL
+    if frame-since-checkin:
+      wd.checkin              // gated: only ping when the sensor is actually producing
+      frame-since-checkin = false
+    if window.size >= 3:      // olympic-mean requires >= 3 samples
+      pm25 := olympic-mean window.values
+      tel.log "vin: pm25=$pm25 (olympic of $(window.size))"
+      tel.report "pm25" pm25
