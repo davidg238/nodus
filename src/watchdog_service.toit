@@ -13,8 +13,12 @@ interface WatchdogService:
       --uuid="b2f7c4a1-8e6d-4a3b-9f0c-1d2e3a4b5c6d"
       --major=1
       --minor=0
-  /** Registers this payload's liveness $deadline-ms; call once before checking in. */
-  register deadline-ms/int -> none
+  /**
+  Registers this payload's liveness $deadline-ms. Returns false if the supervisor has
+    not yet tracked this payload's container (a startup/restart race) — the caller
+    MUST retry until it returns true. Call once it succeeds, then $checkin periodically.
+  */
+  register deadline-ms/int -> bool
   static REGISTER-INDEX ::= 0
 
   /** Proves liveness; call more often than the registered deadline. */
@@ -27,7 +31,7 @@ class WatchdogServiceClient extends services.ServiceClient implements WatchdogSe
     assert: selector.matches SELECTOR
     super selector
 
-  register deadline-ms/int -> none: invoke_ WatchdogService.REGISTER-INDEX deadline-ms
+  register deadline-ms/int -> bool: return invoke_ WatchdogService.REGISTER-INDEX deadline-ms
   checkin -> none: invoke_ WatchdogService.CHECKIN-INDEX null
 
 class WatchdogServiceProvider extends services.ServiceProvider
@@ -42,8 +46,7 @@ class WatchdogServiceProvider extends services.ServiceProvider
   // The framework passes the calling container's gid; that is the payload identity.
   handle index/int arguments/any --gid/int --client/int -> any:
     if index == WatchdogService.REGISTER-INDEX:
-      arm gid arguments Time.monotonic-us
-      return null
+      return arm gid arguments Time.monotonic-us
     if index == WatchdogService.CHECKIN-INDEX:
       checkin gid Time.monotonic-us
       return null
