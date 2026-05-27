@@ -1,5 +1,6 @@
 // device/supervisor.toit
 import esp32
+import net
 import encoding.json
 import system.storage
 import system.containers
@@ -18,6 +19,7 @@ import .telemetry_service show TelemetryServiceClient TelemetryServiceProvider
 import .telemetry_codec show build-data-body
 import .config_store show load-config save-config set-config
 import .control_service show ControlServiceProvider
+import .watchdog_service show WatchdogServiceProvider
 
 /** Gateway LAN address. Adjust to the host running `gateway serve`. */
 GATEWAY-HOST ::= "192.168.0.176"
@@ -30,11 +32,40 @@ OBSERVE ::= Duration --s=5
 /** Upper bound on how long the supervisor waits for run-once payloads before sleeping. */
 MAX-AWAKE ::= Duration --s=20
 
+/** Always-on northbound window cadence. */
+REPORT-INTERVAL-S ::= 60
+/**
+Per-step graceful caps inside the always-on loop (seconds).
+  LINK-CAP-S is not used as a per-window timeout (Approach A holds net.open); it pads
+  the watchdog budget for link bring-up time.
+*/
+LINK-CAP-S ::= 15
+// LINK-CAP-S pads the watchdog budget for link bring-up; no per-window link cap is taken (Approach A holds net.open).
+POLL-CAP-S ::= 30
+FLUSH-CAP-S ::= 20
+/** Cap on awaiting a wedged payload's stop before proceeding to restart it. */
+STOP-CAP-S ::= 10
+/** HW-watchdog margin beyond the worst-case feed gap (seconds). */
+WD-MARGIN-S ::= 30
+/**
+Derived: the HW watchdog is fed once per loop iteration, so its timeout must exceed
+  the longest legitimate gap between feeds — a full window's sleep plus every per-step
+  cap (including a single payload stop) — plus margin. Never a magic number.
+*/
+WD-TIMEOUT-MS ::= (REPORT-INTERVAL-S + LINK-CAP-S + POLL-CAP-S + STOP-CAP-S + FLUSH-CAP-S + WD-MARGIN-S) * 1000
+POLL-CAP ::= Duration --s=POLL-CAP-S
+STOP-CAP ::= Duration --s=STOP-CAP-S
+FLUSH-CAP ::= Duration --s=FLUSH-CAP-S
+REPORT-INTERVAL ::= Duration --s=REPORT-INTERVAL-S
+
 /** NVS bucket + keys for persistent node-local state. */
 BUCKET-NAME ::= "porta"
 INVENTORY-KEY ::= "inventory"
 POLL-INTERVAL-KEY ::= "poll_interval_s"
 CONSOLE-KEY ::= "console_forward"
+POWER-MODE-KEY ::= "power_mode"
+POWER-MODE-DEEP-SLEEP ::= "deep-sleep"
+POWER-MODE-ALWAYS-ON ::= "always-on"
 
 /**
 One supervisor wake: identify, poll the gateway if due (drain commands → apply →
@@ -64,6 +95,12 @@ main:
       poll-interval-s = poll-and-reconcile bucket inventory id poll-interval-s store
       store.last-poll-us = now
 
+  power-mode := bucket.get POWER-MODE-KEY --if-absent=: POWER-MODE-DEEP-SLEEP
+  if power-mode == POWER-MODE-ALWAYS-ON:
+    run-always-on bucket inventory id poll-interval-s store
+    return   // unreachable: the always-on loop never returns
+
+  // --- deep-sleep mode (default, unchanged below) ---
   run-once-handles := start-installed inventory
   arm-wakeups inventory
 
@@ -128,6 +165,10 @@ poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string poll-inte
         on := command.args.get "on" --if-absent=: false
         bucket[CONSOLE-KEY] = on
         print "supervisor: console-forward now $on"
+      else if command.is-set-power-mode:
+        mode := command.mode
+        bucket[POWER-MODE-KEY] = mode
+        print "supervisor: power mode now $mode"
       else if command.is-set:
         config := load-config bucket
         set-config config command.app command.config-key command.config-value
@@ -177,6 +218,77 @@ start-installed inventory/Inventory -> List:
       print "supervisor: started $name ($a.id, $a.lifecycle)"
       if a.lifecycle == LIFECYCLE-RUN-ONCE: handles.add container
   return handles
+
+/**
+Like $start-installed but for always-on mode: starts every installed app and returns
+  a name → $containers.Container map of the run-loop apps, so the supervisor can track
+  and restart them via the WatchdogService. Run-once apps are started and dropped.
+*/
+start-installed-managed inventory/Inventory -> Map:
+  managed := {:}
+  inventory.apps.do: | name/string a/InstalledApp |
+    container/containers.Container? := null
+    e := catch --trace: container = containers.start a.id
+    if e: print "supervisor: could not start $name ($a.id): $e"
+    else:
+      print "supervisor: started $name ($a.id, $a.lifecycle, gid=$container.gid)"
+      if a.lifecycle != LIFECYCLE-RUN-ONCE: managed[name] = container
+  return managed
+
+/**
+Always-on supervisor: never deep-sleeps. Brings the link up once, starts payloads,
+  installs the WatchdogService provider in THIS process (so it holds the Container
+  handles to restart), then loops one supervised northbound window per REPORT-INTERVAL.
+  The HW watchdog is fed each iteration as the whole-process backstop; every blocking
+  call is capped with with-timeout so a slow gateway degrades into the next window.
+*/
+run-always-on bucket/storage.Bucket inventory/Inventory id/string poll-interval-s/int store/ScheduleStore -> none:
+  print "supervisor: ALWAYS-ON (wd timeout $(WD-TIMEOUT-MS)ms)"
+  esp32.watchdog-init --ms=WD-TIMEOUT-MS
+  // Persistent link (Approach A): hold one network reference for the loop's lifetime.
+  // net is reference-counted, so WiFi stays associated across windows; the per-window
+  // TFTPClient.open/close inside poll-and-reconcile then only adjusts the refcount —
+  // it does NOT re-associate. The loop never returns, so this reference lives forever.
+  network := net.open
+  wd := WatchdogServiceProvider
+  wd.install
+
+  managed := start-installed-managed inventory
+  arm-wakeups inventory
+  managed.do: | name/string c/containers.Container | wd.track name c.gid
+
+  while true:
+    esp32.watchdog-reset
+    catch --trace:
+      with-timeout POLL-CAP:
+        poll-interval-s = poll-and-reconcile bucket inventory id poll-interval-s store
+        store.last-poll-us = clock-us
+    sweep-watchdog wd managed inventory
+    catch --trace:
+      with-timeout FLUSH-CAP:
+        if (bucket.get CONSOLE-KEY --if-absent=: false): flush-telemetry_ id
+    sleep REPORT-INTERVAL
+
+/**
+Restarts every managed payload whose checkin is overdue: stop the old container, start
+  a fresh one from the same image, adopt its new gid. The stop is bounded and
+  best-effort — a wedged payload that won't terminate promptly, or one that already
+  exited (throws CLOSED), must neither stall the loop nor abort the restart below.
+  Bounded by the registry's restart cap (after which `expired` stops returning it).
+*/
+sweep-watchdog wd/WatchdogServiceProvider managed/Map inventory/Inventory -> none:
+  (wd.expired Time.monotonic-us).do: | name/string |
+    esp32.watchdog-reset    // re-feed per restart so N wedged payloads can't starve the chip
+    print "supervisor: payload $name missed its checkin — restarting"
+    catch --trace:
+      old/containers.Container? := managed.get name
+      if old: catch: with-timeout STOP-CAP: old.stop
+      a/InstalledApp? := inventory.apps.get name
+      if a:
+        fresh := containers.start a.id
+        managed[name] = fresh
+        wd.retrack name fresh.gid
+        print "supervisor: restarted $name (gid=$fresh.gid)"
 
 /** Re-arms GPIO (ext1) wake sources declared by installed apps' triggers. */
 arm-wakeups inventory/Inventory -> none:

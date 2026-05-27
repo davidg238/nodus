@@ -51,3 +51,8 @@ main:
   goal = {:}
   apply-to-goal goal set-cmd      // set is a no-op on the goal plane
   expect goal.is-empty
+
+  // set-power-mode does not touch the goal; it exposes its mode.
+  spm := NodeCommand.decode "{\"verb\":\"set-power-mode\",\"mode\":\"always-on\"}".to-byte-array
+  expect spm.is-set-power-mode
+  expect-equals "always-on" spm.mode
