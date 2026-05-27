@@ -27,10 +27,10 @@ main:
   reg3.track "vin" 1
   reg3.arm 1 1000 0
   expect-equals ["vin"] (reg3.expired 2_000_000)
-  reg3.retrack "vin" 2 2_000_000        // restart #1, new gid=2
+  reg3.retrack "vin" 2                  // restart #1, new gid=2
   expect-equals [] (reg3.expired 2_500_000) // disarmed until re-register
   reg3.arm 2 1000 2_500_000
   expect-equals ["vin"] (reg3.expired 4_000_000)
-  reg3.retrack "vin" 3 4_000_000        // restart #2 -> hits cap
+  reg3.retrack "vin" 3                  // restart #2 -> hits cap
   reg3.arm 3 1000 4_000_000
   expect-equals [] (reg3.expired 6_000_000) // over cap: give up, never expired again

@@ -49,11 +49,10 @@ class WatchdogRegistry:
         if (now-us - e.last-checkin-us) > (e.deadline-ms * 1000): result.add name
     return result
 
-  /** After restarting $name: adopt $new-gid, disarm (await re-register), bump the count. */
-  retrack name/string new-gid/int now-us/int -> none:
+  /** After restarting $name: adopt $new-gid and disarm (await re-register), bumping the count. */
+  retrack name/string new-gid/int -> none:
     e := entries_.get name --if-absent=: return
     e.gid = new-gid
-    e.last-checkin-us = now-us
     e.armed = false
     e.restart-count++
 
