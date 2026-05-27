@@ -1,0 +1,55 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Resolve pinned SDK version
+        id: sdk
+        shell: bash
+        run: |
+          sdk=$(grep -E '^[[:space:]]+sdk:' package.yaml | head -1 \
+            | sed -E 's/^[[:space:]]+sdk:[[:space:]]*//; s/^\^//' \
+            | tr -d "\"' ")
+          echo "version=v$sdk" >> "$GITHUB_OUTPUT"
+
+      - uses: toitlang/action-setup@v1
+        with:
+          toit-version: ${{ steps.sdk.outputs.version }}
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          # Root package + each sub-package (tests/ and examples/* path-dep on nodus).
+          toit pkg install
+          for d in tests examples/vindriktning examples/chatty examples/control-demo; do
+            ( cd "$d" && toit pkg install )
+          done
+
+      - name: Run host test suites
+        shell: bash
+        run: |
+          fail=0
+          for f in tests/*_test.toit examples/*/*_test.toit; do
+            if toit "$f"; then echo "ok  $f"; else echo "FAIL $f"; fail=1; fi
+          done
+          exit $fail
+
+      - name: Build example images
+        shell: bash
+        run: |
+          fail=0
+          for ex in vindriktning/vin chatty/chatty control-demo/control_demo hello/hello; do
+            if toit compile -s -o /tmp/b.snapshot "examples/$ex.toit" \
+               && toit tool snapshot-to-image -m32 --format=binary -o /tmp/b.bin /tmp/b.snapshot; then
+              echo "ok  $ex"
+            else
+              echo "FAIL $ex"; fail=1
+            fi
+          done
+          exit $fail

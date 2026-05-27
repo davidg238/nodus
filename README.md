@@ -5,7 +5,7 @@ loader/supervisor — "the keeper" — plus node services, packaged as a Toit pa
 keeper polls a gateway over UDP/TFTP, installs the delivered container image, runs it per
 its declared lifecycle, deep-sleeps, and re-polls. It is one of potentially several node
 implementations; the gateway (the **porta** repo) owns the wire protocol that every node
-conforms to — see porta's `docs/PROTOCOL.md`. Start with `CLAUDE.md` for orientation,
+conforms to — see [porta's `docs/PROTOCOL.md`](https://github.com/davidg238/porta/blob/master/docs/PROTOCOL.md). Start with `CLAUDE.md` for orientation,
 then `docs/` for the specs and plans.
 
 ## Quickstart

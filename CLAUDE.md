@@ -11,8 +11,8 @@ is defined canonically in the **porta** repo at `docs/PROTOCOL.md` — the gatew
 northbound authority that owns the command vocabulary, report schema, and the TFTP
 delivery blob header. `nodus` conforms to it; it does not define it.
 
-> porta repo (gateway + protocol): (repo URL set at extraction)
-> Protocol: porta's `docs/PROTOCOL.md`.
+> porta repo (gateway + protocol): https://github.com/davidg238/porta
+> Protocol (canonical): https://github.com/davidg238/porta/blob/master/docs/PROTOCOL.md
 
 ## Layout (paths relative to the package root)
 

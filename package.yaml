@@ -1,11 +1,11 @@
-# Toit on-device loader for the porta smoke test.
-# The on-device install code (flash-image, container_registry) is lifted from
-# ~/workspaceToit/jaguar/src and uses the SDK's system.containers (no package
-# dependency). See ../docs/specs.
+# nodus — the porta node: on-device loader/supervisor ("the keeper") + node services.
+# The on-device install code (flash-image, container_registry) uses the SDK's
+# system.containers (no package dependency). See docs/specs.
 name: nodus
 description: Porta node — on-device loader/supervisor (the keeper) + node services.
+environment:
+  sdk: ^2.0.0-alpha.192
 dependencies:
-  # NOTE: machine-specific absolute path (per CLAUDE.md, packages live under
-  # ~/workspaceToit/). A clone on a different layout must adjust this path.
   tftp:
-    path: /home/david/workspaceToit/tftp
+    url: github.com/davidg238/tftp
+    version: ^2.4.1

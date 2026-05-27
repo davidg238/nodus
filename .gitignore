@@ -1,0 +1,13 @@
+# Toit package cache
+.packages/
+
+# Build artifacts (regenerated)
+build/
+*.snapshot
+*.bin
+*.image
+*.envelope
+*.envelope.gz
+host/image
+host/image.crc32
+host/firmware
