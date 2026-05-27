@@ -34,8 +34,13 @@ MAX-AWAKE ::= Duration --s=20
 
 /** Always-on northbound window cadence. */
 REPORT-INTERVAL-S ::= 60
-/** Per-step graceful caps inside the always-on loop (seconds). */
+/**
+Per-step graceful caps inside the always-on loop (seconds).
+  LINK-CAP-S is not used as a per-window timeout (Approach A holds net.open); it pads
+  the watchdog budget for link bring-up time.
+*/
 LINK-CAP-S ::= 15
+// LINK-CAP-S pads the watchdog budget for link bring-up; no per-window link cap is taken (Approach A holds net.open).
 POLL-CAP-S ::= 30
 FLUSH-CAP-S ::= 20
 /** Cap on awaiting a wedged payload's stop before proceeding to restart it. */
@@ -48,7 +53,6 @@ Derived: the HW watchdog is fed once per loop iteration, so its timeout must exc
   cap (including a single payload stop) — plus margin. Never a magic number.
 */
 WD-TIMEOUT-MS ::= (REPORT-INTERVAL-S + LINK-CAP-S + POLL-CAP-S + STOP-CAP-S + FLUSH-CAP-S + WD-MARGIN-S) * 1000
-LINK-CAP ::= Duration --s=LINK-CAP-S
 POLL-CAP ::= Duration --s=POLL-CAP-S
 STOP-CAP ::= Duration --s=STOP-CAP-S
 FLUSH-CAP ::= Duration --s=FLUSH-CAP-S
@@ -274,6 +278,7 @@ Restarts every managed payload whose checkin is overdue: stop the old container,
 */
 sweep-watchdog wd/WatchdogServiceProvider managed/Map inventory/Inventory -> none:
   (wd.expired Time.monotonic-us).do: | name/string |
+    esp32.watchdog-reset    // re-feed per restart so N wedged payloads can't starve the chip
     print "supervisor: payload $name missed its checkin — restarting"
     catch --trace:
       old/containers.Container? := managed.get name
