@@ -8,6 +8,7 @@ VERB-STOP ::= "stop"
 VERB-SET-POLL-INTERVAL ::= "set-poll-interval"
 VERB-SET-CONSOLE ::= "set-console"
 VERB-SET ::= "set"
+VERB-SET-POWER-MODE ::= "set-power-mode"
 
 /** One command pulled from the gateway, as a verb plus its argument map. */
 class NodeCommand:
@@ -29,9 +30,11 @@ class NodeCommand:
   is-set-poll -> bool: return verb == VERB-SET-POLL-INTERVAL
   is-set-console -> bool: return verb == VERB-SET-CONSOLE
   is-set -> bool: return verb == VERB-SET
+  is-set-power-mode -> bool: return verb == VERB-SET-POWER-MODE
   app -> string?: return args.get "app"
   config-key -> string?: return args.get "key"
   config-value -> any: return args.get "value"
+  mode -> string?: return args.get "mode"
 
 /**
 Applies $command to the goal-app map $goal (name → {"size","crc","triggers",
