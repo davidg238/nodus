@@ -29,10 +29,10 @@ main:
 
   task::                      // reader: fill the window, flag liveness
     while true:
-      if sensor.next:
-        window.add sensor.air-quality
-        frame-since-checkin = true
-        led.set 0; sleep --ms=40; led.set 1
+      sensor.next
+      window.add sensor.air-quality
+      frame-since-checkin = true
+      led.set 0; sleep --ms=40; led.set 1
 
   tel := TelemetryServiceClient
   tel.open
@@ -44,10 +44,11 @@ main:
 
   while true:                 // report task
     sleep REPORT-INTERVAL
-    if frame-since-checkin:
-      wd.checkin              // gated: only ping when the sensor is actually producing
-      frame-since-checkin = false
-    if window.size >= 3:      // olympic-mean requires >= 3 samples
-      pm25 := olympic-mean window.values
-      tel.log "vin: pm25=$pm25 (olympic of $(window.size))"
+    seen := frame-since-checkin
+    frame-since-checkin = false
+    if seen: wd.checkin       // gated: only ping when the sensor is actually producing
+    snapshot := window.values
+    if snapshot.size >= 3:    // olympic-mean requires >= 3 samples
+      pm25 := olympic-mean snapshot
+      tel.log "vin: pm25=$pm25 (olympic of $(snapshot.size))"
       tel.report "pm25" pm25
