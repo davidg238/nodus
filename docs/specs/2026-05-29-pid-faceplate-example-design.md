@@ -193,10 +193,11 @@ controller re-seeds from NVS config. Fine for a demo.
 
 ## 10. Implementation phasing (for writing-plans)
 
-- **P0 — Dependency/SDK spike:** confirm `fw_keyboard` + `pid2` + `color_tft` +
-  `pixel_display` resolve/build with nodus on SDK `v2.0.0-alpha.192`.
-- **P1 — Core loop (host):** `process_sim` + `Loop` + control task; host test
-  proves the loop converges PV→SP. No hardware.
+- **P1 — Core loop (host):** first, a quick check that `fw_keyboard` + `pid2` +
+  `color_tft` + `pixel_display` resolve/build with nodus on SDK
+  `v2.0.0-alpha.192` (expected to coexist — folded in here, not a separate
+  phase). Then `process_sim` + `Loop` + control task; host test proves the loop
+  converges PV→SP. No hardware.
 - **P2 — Faceplate UI:** render the 160×240 faceplate on the real display.
 - **P3 — Jog input:** wire the BBQ10 D-pad to the `Loop` setters.
 - **P4 — Gateway integration:** telemetry up + edge-triggered config down.
