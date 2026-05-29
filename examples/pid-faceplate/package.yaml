@@ -1,0 +1,16 @@
+name: pid-faceplate
+dependencies:
+  nodus:
+    path: ../..
+  pid2:
+    url: github.com/davidg238/pid2
+    version: ^1.0.0
+  fw_keyboard:
+    url: github.com/davidg238/fw_keyboard
+    version: ^1.0.5
+  color_tft:
+    url: github.com/toitware/toit-color-tft
+    version: ^2.1.0
+  pixel_display:
+    url: github.com/toitware/toit-pixel-display
+    version: ^2.9.0
