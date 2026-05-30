@@ -1,10 +1,9 @@
 sdk: ^2.0.0-alpha.170
 prefixes:
-  color_tft: toit-color-tft-2.1.0
   fw_keyboard: fw_keyboard
   nodus: ..
   pid2: pid2
-  pixel_display: toit-pixel-display-2.11.0
+  pixel_display: toit-pixel-display
 packages:
   ..:
     path: ../..
@@ -16,8 +15,8 @@ packages:
     version: 1.0.5
     hash: 675efd4a3efbb350b8492e4cfcda39ef3d8d2b25
     prefixes:
-      color_tft: toit-color-tft-1.3.1
-      pixel_display: toit-pixel-display-1.7.1
+      color_tft: toit-color-tft
+      pixel_display: toit-pixel-display
       pixel_strip: toit-pixel-strip
   pid2:
     url: github.com/davidg238/pid2
@@ -60,39 +59,20 @@ packages:
     prefixes:
       cli: pkg-cli
       host: pkg-host
-  toit-color-tft-1.3.1:
+  toit-color-tft:
     url: github.com/toitware/toit-color-tft
     name: color_tft
     version: 1.3.1
     hash: 7c86bfebd19fd30cf4a66b303e31a85d04497da4
     prefixes:
-      pixel_display: toit-pixel-display-1.7.1
-  toit-color-tft-2.1.0:
-    url: github.com/toitware/toit-color-tft
-    name: color_tft
-    version: 2.1.0
-    hash: 8ae2796488705df1fc63c21a3ff435c942de6935
-    prefixes:
-      pixel_display: toit-pixel-display-2.11.0
-  toit-pixel-display-1.7.1:
+      pixel_display: toit-pixel-display
+  toit-pixel-display:
     url: github.com/toitware/toit-pixel-display
     name: pixel_display
     version: 1.7.1
     hash: 09bc1b6cf0ae52385af5301a13935a06683a36cf
-  toit-pixel-display-2.11.0:
-    url: github.com/toitware/toit-pixel-display
-    name: pixel_display
-    version: 2.11.0
-    hash: 59a4be9f0e6aa2321c6a032da44776f59af364b5
-    prefixes:
-      png-tools: toit-png-tools
   toit-pixel-strip:
     url: github.com/toitware/toit-pixel-strip
     name: pixel_strip
     version: 0.0.4
     hash: da4e95f400e87d4a77949f04531a0689ef7b8bd1
-  toit-png-tools:
-    url: github.com/toitware/toit-png-tools
-    name: png-tools
-    version: 1.0.0
-    hash: ee472ac9d4333a138206f9d3a817d3c5432d6f87
