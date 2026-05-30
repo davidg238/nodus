@@ -1,13 +1,12 @@
 // examples/pid-faceplate/faceplate.toit — 160x240 PID faceplate.
 // Pure geometry (value-to-y/bar-height) is host-tested; the Faceplate class draws on
-// the fw_keyboard display. Drawing API confirmed against pixel_display 1.7.1 (the
-// version fw.display is) and the verified fw_keyboard examples/a_draw.toit:
-// display.context --landscape --color --font; display.text/line/filled_rectangle;
-// ctx.with --color=...; display.remove tex; display.draw. true_color: get_rgb/WHITE/BLACK.
+// the fw_keyboard display. Uses the pixel_display 2.x Element API: persistent Div/Label
+// elements are added once in draw-frame, then mutated in update (text=/color=/y=/h=/w=)
+// and re-rendered with display.draw. Colors are 0xRRGGBB ints (get-rgb/WHITE).
 import font show Font
 import font_x11_adobe.sans_10 as sans_10
-import pixel_display show *
-import pixel_display.true_color show WHITE BLACK get_rgb
+import pixel-display show *
+import pixel-display.true-color show WHITE get-rgb
 import .loop show Snapshot
 
 Y-TOP    ::= 20    // pixel y of value 100
@@ -31,55 +30,71 @@ bar-height value/float -> int:
   v := clamp01_ value
   return (SPAN * v / 100.0).round
 
-CYAN_  ::= get_rgb 0x00 0xFF 0xFF
-GREEN_ ::= get_rgb 0x00 0xFF 0x00
-RED_   ::= get_rgb 0xFF 0x00 0x00
+CYAN_  ::= get-rgb 0x00 0xFF 0xFF
+GREEN_ ::= get-rgb 0x00 0xFF 0x00
+RED_   ::= get-rgb 0xFF 0x00 0x00
 
 class Faceplate:
-  display_/any                 // PixelDisplay from fw_keyboard
-  ctx_/any := null
+  display_/PixelDisplay
   font_/Font
-  // dynamic handles (set in draw-frame, updated in update)
-  pv-bar_/any := null
-  sp-mark_/any := null
-  out-bar_/any := null
-  am-text_/any := null
-  pv-txt_/any := null
-  sp-txt_/any := null
-  out-txt_/any := null
+  // Dynamic elements, created in draw-frame and mutated in update.
+  pv-bar_/Div?    := null
+  sp-mark_/Div?   := null
+  out-bar_/Div?   := null
+  am-text_/Label? := null
+  pv-txt_/Label?  := null
+  sp-txt_/Label?  := null
+  out-txt_/Label? := null
 
-  constructor --display/any:
+  constructor --display/PixelDisplay:
     display_ = display
     font_ = Font [sans_10.ASCII]
 
-  // Draw the static frame: outline, scale labels, ticks. Call once.
+  // Draw the static frame (axis + scale labels) and create the dynamic elements.
+  // Call once before the first update.
   draw-frame -> none:
-    ctx_ = display_.context --landscape --color=WHITE --font=font_
-    display_.line ctx_ BAR-X Y-TOP BAR-X Y-BOTTOM            // axis
-    display_.text ctx_ 0 (Y-TOP + 4)        "100"
-    display_.text ctx_ 4 ((Y-TOP + Y-BOTTOM) / 2) "50"
-    display_.text ctx_ 8 Y-BOTTOM           "0"
+    display_.background = 0x000000
+    display_.remove-all
+    // Vertical axis as a 1px-wide div.
+    display_.add (Div --x=BAR-X --y=Y-TOP --w=1 --h=SPAN --background=WHITE)
+    // Scale labels.
+    display_.add (Label --x=0 --y=(Y-TOP + 4)            --color=WHITE --font=font_ --text="100")
+    display_.add (Label --x=4 --y=((Y-TOP + Y-BOTTOM) / 2) --color=WHITE --font=font_ --text="50")
+    display_.add (Label --x=8 --y=Y-BOTTOM               --color=WHITE --font=font_ --text="0")
+
+    // Dynamic elements (initial geometry; update mutates them in place).
+    pv-bar_  = Div --x=BAR-X --y=Y-TOP --w=BAR-W --h=0 --background=CYAN_
+    sp-mark_ = Div --x=(BAR-X - 6) --y=Y-TOP --w=6 --h=2 --background=GREEN_
+    out-bar_ = Div --x=(BAR-X + 40) --y=(Y-BOTTOM - 8) --w=0 --h=8 --background=GREEN_
+    am-text_ = Label --x=(BAR-X + 40) --y=(Y-TOP + 14) --color=GREEN_ --font=font_ --text="AUTO"
+    pv-txt_  = Label --x=(BAR-X + 40) --y=70  --color=WHITE --font=font_ --text="PV"
+    sp-txt_  = Label --x=(BAR-X + 40) --y=90  --color=WHITE --font=font_ --text="SP"
+    out-txt_ = Label --x=(BAR-X + 40) --y=110 --color=WHITE --font=font_ --text="OUT"
+    display_.add pv-bar_
+    display_.add sp-mark_
+    display_.add out-bar_
+    display_.add am-text_
+    display_.add pv-txt_
+    display_.add sp-txt_
+    display_.add out-txt_
+
     display_.draw
 
-  // Update dynamic elements from a snapshot. Remove-then-redraw the changing parts.
+  // Update dynamic elements from a snapshot, then re-render.
   update s/Snapshot -> none:
-    if pv-bar_ != null: display_.remove pv-bar_
-    pv-bar_ = display_.filled_rectangle (ctx_.with --color=CYAN_) BAR-X (value-to-y s.pv) BAR-W (bar-height s.pv)
-
-    if sp-mark_ != null: display_.remove sp-mark_
-    sp-mark_ = display_.line (ctx_.with --color=GREEN_) (BAR-X - 6) (value-to-y s.sp) (BAR-X) (value-to-y s.sp)
-
-    if out-bar_ != null: display_.remove out-bar_
-    out-bar_ = display_.filled_rectangle (ctx_.with --color=GREEN_) (BAR-X + 40) (Y-BOTTOM - 8) ((s.out / 100.0 * 80.0).round) 8
-
-    if am-text_ != null: display_.remove am-text_
-    am-text_ = display_.text (ctx_.with --color=(s.auto ? GREEN_ : RED_)) (BAR-X + 40) (Y-TOP + 14) (s.auto ? "AUTO" : "MAN")
-
-    if pv-txt_ != null: display_.remove pv-txt_
-    pv-txt_ = display_.text ctx_ (BAR-X + 40) 70  "PV $(%.1f s.pv)"
-    if sp-txt_ != null: display_.remove sp-txt_
-    sp-txt_ = display_.text ctx_ (BAR-X + 40) 90  "SP $(%.1f s.sp)"
-    if out-txt_ != null: display_.remove out-txt_
-    out-txt_ = display_.text ctx_ (BAR-X + 40) 110 "OUT $(%.1f s.out)"
+    // PV bar grows from its top edge down; set both top y and height.
+    pv-bar_.y = value-to-y s.pv
+    pv-bar_.h = bar-height s.pv
+    // SP marker tracks the setpoint along the axis.
+    sp-mark_.y = value-to-y s.sp
+    // OUT bar width scales 0-100 -> 0-80 px.
+    out-bar_.w = (s.out / 100.0 * 80.0).round
+    // AUTO/MAN annunciator.
+    am-text_.text = s.auto ? "AUTO" : "MAN"
+    am-text_.color = s.auto ? GREEN_ : RED_
+    // Numeric readouts.
+    pv-txt_.text  = "PV $(%.1f s.pv)"
+    sp-txt_.text  = "SP $(%.1f s.sp)"
+    out-txt_.text = "OUT $(%.1f s.out)"
 
     display_.draw

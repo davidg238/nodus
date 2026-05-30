@@ -1,6 +1,6 @@
 // examples/pid-faceplate/jog.toit — BBQ10 jog/D-pad input.
 import monitor show Channel
-import fw_keyboard.events show KeyEvent
+import fw_keyboard show KeyEvent
 import .loop show Loop
 
 // Pure: map a key id (KEY_U/D/L/R/S) to an action token. "none" = unmapped.
@@ -23,11 +23,11 @@ apply-action loop/Loop action/string -> none:
   if action == "auto": loop.toggle-auto
 
 // The jog task: drain KeyEvents from the keyboard channel, act on presses (state KEY_PRESS).
-// KeyEvent exposes .key (the key id) and .state; read_fifo also yields NonEvent (skipped).
+// KeyEvent exposes .id (the key id) and .state; read-fifo also yields NonEvent (skipped).
 jog-task loop/Loop channel/Channel -> none:
   while true:
     event := channel.receive
     if event is KeyEvent:
       ke := event as KeyEvent
       if ke.state == 0x01:  // KEY_PRESS
-        apply-action loop (key-to-action ke.key)
+        apply-action loop (key-to-action ke.id)
