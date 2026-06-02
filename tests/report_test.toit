@@ -24,6 +24,13 @@ main:
   expect-equals 1_000_000 obj["health"]["uptime_us"]
   expect-structural-equals {:} obj["config"]
 
+  // The report carries the firmware identity (chip + sdk) as non-empty strings.
+  // Exact values move with the host VM/toolchain, so assert presence and shape only.
+  expect (obj.contains "chip")
+  expect (obj.contains "sdk")
+  expect (obj["chip"] is string and obj["chip"].size > 0)
+  expect (obj["sdk"] is string and obj["sdk"].size > 0)
+
   // An empty inventory still produces a well-formed report.
   empty := build-report Inventory.empty --uptime-us=5 --wakes=1
   expect-structural-equals {:} (json.decode empty)["apps"]
