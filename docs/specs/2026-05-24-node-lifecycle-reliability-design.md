@@ -449,6 +449,79 @@ De-risked the always-on/watchdog half before planning. Source: jaguar SDK **v1.6
      work budget: the TWDT watches task liveness, so `--ms` must exceed the longest
      legitimately-blocking stretch between Toit scheduler yields, or it false-trips.
 
+## Backlog: OOM is a watchdog blind spot — always-on should reboot, not brick (2026-06-01)
+
+**Observed on fwkb** (running the `pid-faceplate` example, an always-on `run-loop` payload):
+the node exhausted RAM and ended at
+```
+Uncaught exception: ALLOCATION_FAILED
+[toit] INFO: entering deep sleep without wakeup time
+```
+i.e. **dead until a manual power-cycle.** The 165 s TWDT did **not** recover it. Two reasons,
+both structural:
+
+1. **The watchdog guards liveness, not memory.** OOM is not a hang — the tasks keep yielding
+   (sleeping), they just can't allocate. The feed task, as long as *it* doesn't allocate, keeps
+   feeding while the heap burns down, so the dog never barks. The vindriktning task-restart
+   watchdog (spike item 2) is even blinder: it restarts a *dead task*, not an *exhausted heap*.
+2. **The terminal state defeats the watchdog anyway.** When the **system process** can't
+   allocate, the uncaught exception collapses the process tree; with nothing left to schedule
+   the VM enters **deep sleep with no wakeup time**, which halts the RTOS — so the TWDT stops
+   running and can *never* fire. Deep-sleep-forever wins the race against any reset.
+
+**Design gap:** for an *always-on* node, `deep-sleep --no-wakeup` is the wrong response to OOM —
+it bricks the node. A **reboot** is strictly better: a fresh boot = clean heap, and (critically)
+the boot→re-OOM window is long enough for the supervisor's first poll to deliver a `stop` — which
+is exactly how we rescued fwkb by hand. A reboot-loop is recoverable; a forever-sleep is not.
+
+**Proposed (not designed/built):**
+- **Memory watchdog** — a supervisor task sampling `system.process-stats`
+  (`STATS-INDEX-SYSTEM-FREE-MEMORY` / `-SYSTEM-LARGEST-FREE`); below a threshold, do a clean
+  `esp32` reset *before* the allocator fails. Self-heals proactively and stays reachable.
+  Mirror the cap/self-heal escalation: report as a node-health event, warn at ≥2 consecutive
+  low-memory reboots.
+- **Override the OOM terminal behavior** so an always-on node reboots instead of
+  `deep-sleep --no-wakeup`. Accept a possible reboot-loop — still strictly better than bricked,
+  because each boot is reachable to receive a `stop`/uninstall.
+- Make `reset-reason`/free-heap legible on the next boot the same way the TWDT reset is
+  (spike item 3), so a low-memory reboot feeds the node-health path.
+
+**Note:** the OOM backstop does not substitute for *prevention*. (Investigation note: the
+fwkb pid-faceplate OOM turned out **not** to be the config-poll cadence — it was malloc
+fragmentation from the 320-wide TrueColor strip canvases, ~7.5 KB non-compactable external
+ByteArrays, churned until the supervisor poll couldn't allocate. Decoded crash:
+`Allocation failed … run-always-on supervisor.toit:267`. Root fix there = PSRAM / smaller
+display footprint, not cadence. The memory watchdog is still the right backstop for any
+always-on node that drifts toward exhaustion.)
+
+## Backlog: OTA recovery of a misbehaving always-on container (2026-06-01)
+
+Surfaced while trying to swap a crashing always-on payload (pid-faceplate) over the wire.
+The current supervisor makes a bad payload **unrecoverable without a physical reset** — a
+serious operability gap, since the whole point of always-on is unattended operation:
+
+1. **A new `run` for an already-running app is ignored.** You cannot hot-swap a container's
+   image OTA — the supervisor keeps running the first crc it started. Observed: queued runs
+   #10–#12 with new crcs never replaced the running build.
+2. **An always-on node relaunches the *cached inventory image* on every boot** (`main` →
+   `start-installed`), before `poll-and-reconcile` can fetch a newer image. If that cached
+   image OOMs (~60 s here), it **wins the race** every reboot — the node never stays up long
+   enough to fetch + restart the replacement.
+3. **`stop` + `run` queued together net to a no-op** (the `run` re-adds to the goal what the
+   `stop` removed). A **`stop` alone** *does* remove the app from inventory
+   (`observed.apps:{}` after a lone stop), so recovery requires a stop with **no** following
+   run — non-obvious, and still loses the race if the OOM precedes the poll.
+
+**Proposed:**
+- **Image swap should restart the container.** When reconcile fetches a changed crc for a
+  running app, stop + relaunch it with the new image (don't silently keep the old one).
+- **Don't auto-relaunch a known-bad cached image.** Track consecutive crash/OOM reboots per
+  app (reset-reason + a small NVS counter); after N, **quarantine** the app (don't
+  auto-start) so the next poll can deliver a `stop`/replacement — pairs with the memory
+  watchdog above.
+- **A first-class `replace`/`update` verb** (or make `run` with a new crc imply restart) so
+  operators don't have to discover the stop-then-install dance.
+
 ## Open items (for this spec's own design pass)
 
 - ~~Exact ESP32 hardware/RTC watchdog SDK API in Toit (confirm + prototype).~~

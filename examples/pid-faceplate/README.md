@@ -65,3 +65,43 @@ Then verify on the device: the faceplate renders; PV converges to SP in AUTO; jo
 Up/Down moves SP, Select toggles AUTO/MAN, Left/Right moves output in MAN; telemetry
 `pv`/`sp`/`out` update; `device set pid-faceplate sp 80` moves the live setpoint and an
 operator jog between gateway writes is not reverted.
+
+## Status / known limitation (2026-06-01)
+
+**Not yet hardware-verified end-to-end: it OOMs on a classic (no-PSRAM) ESP32.** The code
+is correct — the faceplate renders and PV converges — but the node runs out of memory
+within ~1 minute. This is a **memory-budget / fragmentation wall**, not a leak:
+
+- The app's own heap stays flat. What exhausts is the *system* heap: the TrueColor 320-wide
+  `pixel_display` strip canvases are ~7.5 KB **external (non-compactable) ByteArrays**;
+  allocated/freed every redraw they fragment the malloc heap until a contiguous block can't
+  be found, and the **supervisor's poll** is the allocation that fails
+  (`run-always-on supervisor.toit:267`).
+- A 320×240 true-color GUI + WiFi + the always-on supervisor + the control loop does not fit
+  the classic ESP32's ~240 KB internal heap.
+
+What was tried and ruled out: keyboard FIFO churn (none), slower config/telemetry cadence
+(not the cause), and **change-gated redraws** — `faceplate.update` now only mutates an
+element when its 0.1-rounded value changes and skips `display.draw` when nothing moved
+(kept, it's a real improvement, but the churn is largely UI-rate-independent and it still
+OOMs during the convergence transient).
+
+**To actually run this:** use a board with **PSRAM** (so canvas buffers land off the
+internal heap) — e.g. an ESP32-WROVER module or an ESP32-S3 — or shrink the display
+footprint substantially.
+
+## Reading a node crash (panic decode)
+
+When a node prints a base64 `jag decode …` blob on the serial console, decode it with the
+matching program snapshot:
+
+```bash
+# The blob carries the program UUID; jag looks for <uuid>.snapshot in its cache.
+cp supervisor.snapshot ~/.local/state/toit/snapshots/<uuid>.snapshot   # or pf.snapshot / vin.snapshot
+jag decode '<base64-blob>'
+```
+
+Snapshots for the deployed images live at the nodus repo root (`supervisor.snapshot`,
+`pf.snapshot`, `vin.snapshot`) and the firmware as `firmware-esp32.envelope`. (Open item:
+have porta retain each image's `.snapshot` at `container install` so any node crash is
+decodable without hunting for the snapshot.)

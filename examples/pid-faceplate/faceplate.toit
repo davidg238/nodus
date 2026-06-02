@@ -45,6 +45,14 @@ class Faceplate:
   pv-txt_/Label?  := null
   sp-txt_/Label?  := null
   out-txt_/Label? := null
+  // Last displayed values (rounded to 0.1, the readout precision) so update only
+  // touches an element when its shown value actually changes. Mutating an element
+  // marks it dirty, and every dirty element is re-rendered into a fresh strip canvas
+  // on the next draw — unconditional per-frame setters churned the heap to OOM.
+  pv-key_/int   := -1     // (value * 10) rounded; -1 forces the first draw.
+  sp-key_/int   := -1
+  out-key_/int  := -1
+  auto_/bool?   := null
 
   constructor --display/PixelDisplay:
     display_ = display
@@ -80,21 +88,38 @@ class Faceplate:
 
     display_.draw
 
-  // Update dynamic elements from a snapshot, then re-render.
+  // Update dynamic elements from a snapshot, then re-render — but only the parts whose
+  // displayed (0.1-rounded) value changed, and only draw at all if something moved.
+  // A settled loop redraws nothing, so no strip canvases are allocated.
   update s/Snapshot -> none:
-    // PV bar grows from its top edge down; set both top y and height.
-    pv-bar_.y = value-to-y s.pv
-    pv-bar_.h = bar-height s.pv
-    // SP marker tracks the setpoint along the axis.
-    sp-mark_.y = value-to-y s.sp
-    // OUT bar width scales 0-100 -> 0-80 px.
-    out-bar_.w = (s.out / 100.0 * 80.0).round
-    // AUTO/MAN annunciator.
-    am-text_.text = s.auto ? "AUTO" : "MAN"
-    am-text_.color = s.auto ? GREEN_ : RED_
-    // Numeric readouts.
-    pv-txt_.text  = "PV $(%.1f s.pv)"
-    sp-txt_.text  = "SP $(%.1f s.sp)"
-    out-txt_.text = "OUT $(%.1f s.out)"
+    dirty := false
 
-    display_.draw
+    pv-key := (s.pv * 10.0).round
+    if pv-key != pv-key_:
+      pv-key_ = pv-key
+      pv-bar_.y = value-to-y s.pv      // PV bar grows from its top edge down.
+      pv-bar_.h = bar-height s.pv
+      pv-txt_.text = "PV $(%.1f s.pv)"
+      dirty = true
+
+    sp-key := (s.sp * 10.0).round
+    if sp-key != sp-key_:
+      sp-key_ = sp-key
+      sp-mark_.y = value-to-y s.sp     // SP marker tracks the setpoint along the axis.
+      sp-txt_.text = "SP $(%.1f s.sp)"
+      dirty = true
+
+    out-key := (s.out * 10.0).round
+    if out-key != out-key_:
+      out-key_ = out-key
+      out-bar_.w = (s.out / 100.0 * 80.0).round   // OUT bar width scales 0-100 -> 0-80 px.
+      out-txt_.text = "OUT $(%.1f s.out)"
+      dirty = true
+
+    if s.auto != auto_:
+      auto_ = s.auto
+      am-text_.text = s.auto ? "AUTO" : "MAN"
+      am-text_.color = s.auto ? GREEN_ : RED_
+      dirty = true
+
+    if dirty: display_.draw
