@@ -3,9 +3,25 @@
 # boot container is the Porta supervisor.
 #
 # Produces firmware-esp32.envelope at the nodus package root with the supervisor
-# installed (trigger=boot, default). Flash it with:
-#   jag flash firmware-esp32.envelope --exclude-jaguar \
-#     --wifi-ssid "<SSID>" --wifi-password "<PW>" --port /dev/ttyUSB0
+# installed (trigger=boot, default). The envelope carries NO gateway address — the
+# supervisor reads it from firmware.config["porta"], which is PROVISIONED AT FLASH
+# TIME (alongside WiFi), not baked into the envelope.
+#
+# IMPORTANT (HW-verified 2026-06-03): `jag flash` overwrites the device config with
+# its own (WiFi + jag identity), so a baked envelope property does NOT survive it.
+# Provision the gateway address + WiFi together via the firmware tool's --config
+# channel (the same channel `nodus flash` will use). Create a device.json:
+#
+#   { "wifi":  { "wifi.ssid": "<SSID>", "wifi.password": "<PW>" },
+#     "porta": { "gateway.host": "192.168.0.175", "gateway.port": 6969 } }
+#
+# then flash:
+#
+#   toit tool firmware -e firmware-esp32.envelope flash \
+#     --config device.json --port /dev/ttyUSB0
+#
+# (A plain `jag flash … --wifi-ssid … --wifi-password …` brings up WiFi but leaves
+#  the node UNPROVISIONED for the gateway, so it logs "not provisioned" and sleeps.)
 #
 # Requires toit + jag on PATH at SDK v2.0.0-alpha.192 (the envelope is matched to
 # that SDK; a mismatch fails at install or boot).
@@ -39,3 +55,7 @@ toit tool firmware -e "$ENV" container install supervisor supervisor.image
 
 # 4. Show contents (expect 'supervisor' present, no 'jaguar').
 toit tool firmware -e "$ENV" show
+
+echo
+echo "Built $ENV. Provision the gateway address + WiFi at flash time via --config"
+echo "(jag flash drops baked properties). See the header of this script for device.json."
