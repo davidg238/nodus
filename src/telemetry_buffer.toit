@@ -16,11 +16,22 @@ class TelemetryBuffer:
     if cap < 1: throw "INVALID_ARGUMENT"
     cap_ = cap
 
-  /** Appends $entry, dropping the oldest if already at capacity. */
+  /** Appends $entry. At capacity, evicts the oldest non-"panic" entry so a panic
+      survives buffer pressure; if every buffered entry is a panic, drops $entry. */
   add entry/Map -> none:
     if entries_.size >= cap_:
-      entries_.remove-first
-      dropped_++
+      victim := -1
+      for i := 0; i < entries_.size; i++:
+        if (entries_[i].get "kind") != "panic":
+          victim = i
+          break
+      if victim >= 0:
+        entries_.remove --at=victim
+        dropped_++
+      else:
+        // Buffer is all panics: keep the oldest (root-cause) panics, drop $entry.
+        dropped_++
+        return
     entries_.add entry
 
   /**

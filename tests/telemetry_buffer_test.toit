@@ -35,4 +35,30 @@ main:
   expect (d1[0]["text"].contains "dropped 1")
   expect-equals "y" d1[1]["text"]
 
+  // Drop-resistant: a root-cause panic at the front survives a flood of logs.
+  bp := TelemetryBuffer --cap=3
+  bp.add {"kind": "panic", "text": "boom"}     // oldest entry, must be protected
+  bp.add {"kind": "log", "text": "l1"}
+  bp.add {"kind": "log", "text": "l2"}
+  bp.add {"kind": "log", "text": "l3"}          // full → evict oldest NON-panic (l1)
+  dp := bp.drain
+  expect-equals 4 dp.size                        // marker + panic + l2 + l3
+  expect (dp[0]["text"].contains "dropped 1")
+  expect-equals "panic" dp[1]["kind"]            // panic survived at the front
+  expect-equals "boom" dp[1]["text"]
+  expect-equals "l2" dp[2]["text"]
+  expect-equals "l3" dp[3]["text"]
+
+  // All-panic at capacity: the incoming entry is dropped; the oldest panics stay.
+  ap := TelemetryBuffer --cap=2
+  ap.add {"kind": "panic", "text": "p1"}
+  ap.add {"kind": "panic", "text": "p2"}
+  ap.add {"kind": "panic", "text": "p3"}         // full of panics → drop incoming p3
+  ap.add {"kind": "log", "text": "late"}         // also dropped (no non-panic to evict)
+  da := ap.drain
+  expect-equals 3 da.size                         // marker + p1 + p2
+  expect (da[0]["text"].contains "dropped 2")
+  expect-equals "p1" da[1]["text"]
+  expect-equals "p2" da[2]["text"]
+
   print "telemetry buffer OK"
