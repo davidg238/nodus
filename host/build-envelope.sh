@@ -3,12 +3,25 @@
 # boot container is the Porta supervisor.
 #
 # Produces firmware-esp32.envelope at the nodus package root with the supervisor
-# installed (trigger=boot, default) and the gateway address baked into
-# firmware.config["porta"]. Build it with the target gateway address:
-#   bash host/build-envelope.sh <gateway-host> [port]   # e.g. 192.168.0.175
-# Then flash it with:
-#   jag flash firmware-esp32.envelope --exclude-jaguar \
-#     --wifi-ssid "<SSID>" --wifi-password "<PW>" --port /dev/ttyUSB0
+# installed (trigger=boot, default). The envelope carries NO gateway address — the
+# supervisor reads it from firmware.config["porta"], which is PROVISIONED AT FLASH
+# TIME (alongside WiFi), not baked into the envelope.
+#
+# IMPORTANT (HW-verified 2026-06-03): `jag flash` overwrites the device config with
+# its own (WiFi + jag identity), so a baked envelope property does NOT survive it.
+# Provision the gateway address + WiFi together via the firmware tool's --config
+# channel (the same channel `nodus flash` will use). Create a device.json:
+#
+#   { "wifi":  { "wifi.ssid": "<SSID>", "wifi.password": "<PW>" },
+#     "porta": { "gateway.host": "192.168.0.175", "gateway.port": 6969 } }
+#
+# then flash:
+#
+#   toit tool firmware -e firmware-esp32.envelope flash \
+#     --config device.json --port /dev/ttyUSB0
+#
+# (A plain `jag flash … --wifi-ssid … --wifi-password …` brings up WiFi but leaves
+#  the node UNPROVISIONED for the gateway, so it logs "not provisioned" and sleeps.)
 #
 # Requires toit + jag on PATH at SDK v2.0.0-alpha.192 (the envelope is matched to
 # that SDK; a mismatch fails at install or boot).
@@ -19,11 +32,6 @@ set -euo pipefail
 
 SDK_VERSION="v2.0.0-alpha.192"
 ENV="firmware-esp32.envelope"
-
-# Provisioned gateway address, baked into firmware.config["porta"] (read at boot by
-# the supervisor's gateway_config resolver). Host is required; port defaults to 6969.
-HOST="${1:?usage: build-envelope.sh <gateway-host> [port]}"
-PORT="${2:-6969}"
 
 # Run from the nodus package root (parent of host/), regardless of invocation dir
 # or whether nodus is a subdir of a monorepo or its own repo.
@@ -45,12 +53,9 @@ toit tool snapshot-to-image -m32 --format=binary -o supervisor.image supervisor.
 # 3. Install the supervisor as a boot container (default trigger=boot).
 toit tool firmware -e "$ENV" container install supervisor supervisor.image
 
-# 3b. Bake the provisioned gateway address as the nested "porta" config group:
-#     firmware.config["porta"] = {"gateway.host": "<host>", "gateway.port": <port>}.
-#     (If property set rejects an object value, bake the same map via the
-#      `jag flash --config device.json` channel instead — the path nodus flash uses.)
-toit tool firmware -e "$ENV" property set porta \
-  "{\"gateway.host\":\"$HOST\",\"gateway.port\":$PORT}"
-
-# 4. Show contents (expect 'supervisor' present, no 'jaguar', porta property set).
+# 4. Show contents (expect 'supervisor' present, no 'jaguar').
 toit tool firmware -e "$ENV" show
+
+echo
+echo "Built $ENV. Provision the gateway address + WiFi at flash time via --config"
+echo "(jag flash drops baked properties). See the header of this script for device.json."
