@@ -2,6 +2,7 @@
 import esp32
 import net
 import encoding.json
+import system.firmware
 import system.storage
 import system.containers
 
@@ -21,10 +22,7 @@ import .telemetry_codec show build-data-body
 import .config_store show load-config save-config set-config
 import .control_service show ControlServiceProvider
 import .watchdog_service show WatchdogServiceProvider
-
-/** Gateway LAN address. Adjust to the host running `gateway serve`. */
-GATEWAY-HOST ::= "192.168.0.176"
-GATEWAY-PORT ::= 6969
+import .gateway_config show GatewayConfig resolve-gateway-config KEY-GROUP
 
 /** Fallback poll cadence (seconds) before the node has been told otherwise. */
 DEFAULT-POLL-S ::= 30
@@ -80,6 +78,15 @@ main:
   bucket := storage.Bucket.open --flash BUCKET-NAME
   inventory := load-inventory bucket
   poll-interval-s := bucket.get POLL-INTERVAL-KEY --if-absent=: DEFAULT-POLL-S
+
+  // Resolve the provisioned gateway address before any bring-up. Without it the node
+  // cannot poll, so it just sleeps (strict, no compiled fallback) until provisioned.
+  gw := read-gateway-config
+  if gw == null:
+    print "supervisor: gateway address not provisioned (firmware.config[\"$KEY-GROUP\"]) — bake it via build-envelope.sh / nodus flash; sleeping for $(poll-interval-s)s"
+    esp32.deep-sleep (Duration --s=poll-interval-s)
+    return
+
   store := ScheduleStore
   now := clock-us
 
@@ -93,12 +100,12 @@ main:
   if poll-due:
     // Never strand the node awake on a transient failure: trace and still sleep.
     catch --trace:
-      poll-interval-s = poll-and-reconcile bucket inventory id poll-interval-s store
+      poll-interval-s = poll-and-reconcile bucket inventory id poll-interval-s store gw
       store.last-poll-us = now
 
   power-mode := bucket.get POWER-MODE-KEY --if-absent=: POWER-MODE-DEEP-SLEEP
   if power-mode == POWER-MODE-ALWAYS-ON:
-    run-always-on bucket inventory id poll-interval-s store
+    run-always-on bucket inventory id poll-interval-s store gw
     return   // unreachable: the always-on loop never returns
 
   // --- deep-sleep mode (default, unchanged below) ---
@@ -122,10 +129,20 @@ main:
 
   // Ship telemetry produced this wake (after payloads ran), if forwarding is on.
   // This opens a second TFTP connection every wake the flag is on (not only poll wakes).
-  if (bucket.get CONSOLE-KEY --if-absent=: false): flush-telemetry_ id
+  if (bucket.get CONSOLE-KEY --if-absent=: false): flush-telemetry_ id gw
 
   print "supervisor: deep-sleeping for $(poll-interval-s)s"
   esp32.deep-sleep (Duration --s=poll-interval-s)
+
+/**
+Reads the provisioned gateway address from the `porta` firmware-config group, or null
+  when unprovisioned (group/host absent or blank) or the firmware service is unavailable
+  (the read throws). On-device only: on host the read throws and this returns null.
+*/
+read-gateway-config -> GatewayConfig?:
+  catch --trace:
+    return resolve-gateway-config firmware.config[KEY-GROUP]
+  return null
 
 /** Loads the inventory from NVS, or an empty one if none/garbage. */
 load-inventory bucket/storage.Bucket -> Inventory:
@@ -147,9 +164,9 @@ Connects, drains the command queue applying each command to a goal seeded from t
   current inventory, reconciles (fetch new/changed images, remove dropped apps),
   reports observed state, and returns the (possibly updated) poll interval.
 */
-poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string poll-interval-s/int store/ScheduleStore -> int:
-  print "supervisor: polling $GATEWAY-HOST:$GATEWAY-PORT as id=$id"
-  client/GatewayClient := (WifiTransport --host=GATEWAY-HOST --port=GATEWAY-PORT).connect
+poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string poll-interval-s/int store/ScheduleStore gw/GatewayConfig -> int:
+  print "supervisor: polling $gw.host:$gw.port as id=$id"
+  client/GatewayClient := (WifiTransport --host=gw.host --port=gw.port).connect
   try:
     goal-map := inventory.to-goal-map
     // Drain: each "commands" RRQ returns the oldest undelivered command, or a
@@ -243,7 +260,7 @@ Always-on supervisor: never deep-sleeps. Brings the link up once, starts payload
   The HW watchdog is fed each iteration as the whole-process backstop; every blocking
   call is capped with with-timeout so a slow gateway degrades into the next window.
 */
-run-always-on bucket/storage.Bucket inventory/Inventory id/string poll-interval-s/int store/ScheduleStore -> none:
+run-always-on bucket/storage.Bucket inventory/Inventory id/string poll-interval-s/int store/ScheduleStore gw/GatewayConfig -> none:
   print "supervisor: ALWAYS-ON (wd timeout $(WD-TIMEOUT-MS)ms)"
   esp32.watchdog-init --ms=WD-TIMEOUT-MS
   // Persistent link (Approach A): hold one network reference for the loop's lifetime.
@@ -262,12 +279,12 @@ run-always-on bucket/storage.Bucket inventory/Inventory id/string poll-interval-
     esp32.watchdog-reset
     catch --trace:
       with-timeout POLL-CAP:
-        poll-interval-s = poll-and-reconcile bucket inventory id poll-interval-s store
+        poll-interval-s = poll-and-reconcile bucket inventory id poll-interval-s store gw
         store.last-poll-us = clock-us
     sweep-watchdog wd managed inventory
     catch --trace:
       with-timeout FLUSH-CAP:
-        if (bucket.get CONSOLE-KEY --if-absent=: false): flush-telemetry_ id
+        if (bucket.get CONSOLE-KEY --if-absent=: false): flush-telemetry_ id gw
     sleep REPORT-INTERVAL
 
 /**
@@ -319,7 +336,7 @@ Drains the telemetry buffer (a client call to the spawned provider) and, if any
   entries accrued this wake, ships them as a JSONL "data?id=" WRQ. Best-effort:
   any failure is traced and the node still deep-sleeps.
 */
-flush-telemetry_ id/string -> none:
+flush-telemetry_ id/string gw/GatewayConfig -> none:
   catch --trace:
     tclient := TelemetryServiceClient
     tclient.open
@@ -330,9 +347,9 @@ flush-telemetry_ id/string -> none:
       tclient.close
     if entries.is-empty: return
     body := build-data-body entries
-    gw := (WifiTransport --host=GATEWAY-HOST --port=GATEWAY-PORT).connect
+    gw-client := (WifiTransport --host=gw.host --port=gw.port).connect
     try:
-      gw.put "data?id=$id" body
+      gw-client.put "data?id=$id" body
       print "supervisor: shipped $(entries.size) telemetry entr(ies)"
     finally:
-      gw.close
+      gw-client.close
