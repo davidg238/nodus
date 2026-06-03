@@ -1,7 +1,7 @@
 # nodus — provisioned gateway address (design)
 
 Date: 2026-06-03
-Status: approved (revised 2026-06-03 to conform to porta `tools-toit` §7)
+Status: implemented + HW-verified (2026-06-03); revised to conform to porta `tools-toit` §7
 Branch: `feat/gateway-config` (off master; independent of the open pid branch)
 
 > **Revision note:** Aligned with the canonical cross-repo contract in porta
@@ -53,13 +53,15 @@ chip/sdk identity work; this design implements it.
   payload apps that *are* `jag run` don't read the gateway address.
 - **Two sub-keys.** `gateway.host` (required, string) and `gateway.port` (optional,
   int, default `6969` — the stable protocol port).
-- **Writer.** Today nothing writes the key (`porta flash` is Phase-2 design only; only
-  porta's Phase-1 `porta run` + chip/sdk identity has shipped). nodus's
-  `build-envelope.sh` bakes the same nested group at envelope-build time so the node is
-  testable now; `porta flash --config device.json` becomes the production writer later
-  (same `firmware.config` store either way). `jag flash` exposes no arbitrary-config
-  flag (only `--wifi-*`/`--name`), so per-device flash-time provisioning waits on
-  `porta flash`. Changing the gateway = re-bake + reflash (no recompile-from-source).
+- **Writer = flash-time `--config`, NOT a baked envelope property** (HW-verified
+  2026-06-03 — see §3). `jag flash` overwrites the device config with its own
+  (`--wifi-*` + jag identity), so a property baked into the envelope via `property set`
+  does **not** survive it (the node boots unprovisioned). The working channel is
+  `toit tool firmware -e <env> flash --config device.json --port …`, where `device.json`
+  carries both the `wifi` and `porta` groups. This is the same channel the future
+  `nodus flash` (dev-tool C3) automates from `devsdk/provision`. `build-envelope.sh`
+  therefore only builds the envelope (no address baked); provisioning is an operator
+  flash step. Changing the gateway = reflash with a new `device.json` (no recompile).
 
 ## 3. Mechanism (verified against the pinned SDK)
 
@@ -68,17 +70,18 @@ chip/sdk identity work; this design implements it.
   absent (`lib/system/firmware.toit:208-213, 244-246`). `firmware.config["porta"]`
   returns the nested provisioned map (or null), the same way the `"wifi"` group holds
   `wifi.ssid`/`wifi.password`.
-- Envelope-build set (nodus path, now): `toit tool firmware -e <env> property set
-  porta '{"gateway.host":"<host>","gateway.port":<port>}'` bakes the nested map as the
-  `porta` config entry. (Production path, later: `porta flash --config device.json`
-  via the same `--config` channel wifi uses.)
-- **To confirm on-device (implementation-time):** (1) that a baked envelope *property*
-  surfaces through runtime `firmware.config["porta"]`, and (2) that it surfaces as the
-  *nested map* (vs flattened). porta §7 asserts "envelope properties == runtime
-  `firmware.config`, round-trip verified" for the wifi group via `flash --config`; the
-  build-time `property set` of an *object* value is the genuinely unproven bit. If
-  `property set` won't take an object, fall back to baking via `flash --config
-  device.json` (what porta will use). First on-device step verifies this end-to-end.
+- **Provisioning channel (HW-verified 2026-06-03):** flash with `toit tool firmware -e
+  <env> flash --config device.json --port …`, where `device.json` carries both groups:
+  `{ "wifi": {"wifi.ssid":…,"wifi.password":…}, "porta": {"gateway.host":…,
+  "gateway.port":…} }`. The node then reads `firmware.config["porta"]` as a **nested
+  map** at runtime — confirmed: it polled the provisioned `.175` over both the
+  deep-sleep and always-on code paths.
+- **What does NOT work:** baking the property into the envelope (`toit tool firmware
+  property set porta '{…}'`) *does* persist in the envelope file (`property get` shows
+  it), but `jag flash` overwrites device config with its own `--wifi-*`/identity and
+  **drops the baked property** — the node boots and logs "not provisioned", then sleeps.
+  So provisioning must go through the firmware tool's `--config` channel, not a baked
+  property carried through `jag flash`.
 
 ## 4. Components
 
@@ -157,37 +160,39 @@ resolve-gateway-config porta-cfg/any -> GatewayConfig?:
 
 ### 4.3 `host/build-envelope.sh`
 
-Take the gateway host as a required arg (+ optional port) and bake the nested `porta`
-group via `property set`, replacing the old "edit the source constant" workflow:
+Builds the envelope (supervisor boot container) **only** — it bakes no address (a baked
+property does not survive `jag flash`; see §3). The gateway address is provisioned at
+flash time via the `--config` channel, documented in the script header:
 
 ```bash
-HOST="${1:?usage: build-envelope.sh <gateway-host> [port]}"
-PORT="${2:-6969}"
-# … after `container install supervisor` …
-# Bake firmware.config["porta"] = {"gateway.host": "<host>", "gateway.port": <port>}
-toit tool firmware -e "$ENV" property set porta \
-  "{\"gateway.host\":\"$HOST\",\"gateway.port\":$PORT}"
-# show step then confirms the property alongside the containers
+# build the envelope (no address baked):
+bash host/build-envelope.sh
+
+# provision WiFi + gateway together at flash time:
+#   device.json: { "wifi":  {"wifi.ssid":…,"wifi.password":…},
+#                  "porta": {"gateway.host":"192.168.0.175","gateway.port":6969} }
+toit tool firmware -e firmware-esp32.envelope flash \
+  --config device.json --port /dev/ttyUSB0
 ```
 
-Building the test firmware becomes `bash host/build-envelope.sh 192.168.0.175`. (If
-`property set` rejects an object value, fall back to baking the same map via the
-`flash --config device.json` channel — the path `porta flash` will use.)
+(Earlier drafts baked `property set porta '{…}'` in the build; HW testing showed
+`jag flash` drops it, so the build no longer bakes an address.)
 
 ### 4.4 Cleanup
 
-The uncommitted `.175` working-tree edit to `src/supervisor.toit` is discarded at
-the start of implementation — the constant it edits is being removed, and the
-address now comes from the baked property.
+The uncommitted `.175` working-tree edit to `src/supervisor.toit` was discarded at
+the start of implementation — the constant it edited is removed, and the address now
+comes from provisioned firmware config.
 
 ## 5. Data flow
 
 ```
-envelope build:  build-envelope.sh <host> [port]
-   → property set porta '{"gateway.host":"<host>","gateway.port":<port>}'      [host]
+envelope build:  build-envelope.sh           → firmware-esp32.envelope (no address)  [host]
+provision+flash: toit tool firmware flash --config device.json
+   → writes firmware.config groups: "wifi" + "porta"                               [host→device]
 boot:  supervisor.main
    → read-gateway-config → firmware.config["porta"]  (nested Map, or null)
-        → resolve-gateway-config → GatewayConfig{host,port}  (or null)         [device]
+        → resolve-gateway-config → GatewayConfig{host,port}  (or null)            [device]
    → if null: log "not provisioned" + deep-sleep
    → else: poll-and-reconcile / flush-telemetry_ open WifiTransport host:port
 ```
@@ -216,11 +221,15 @@ boot:  supervisor.main
 `toit analyze src/supervisor.toit` must stay clean (only the pre-existing
 `schedule_store` deprecation warning).
 
-**On-device (implementation-time):** bake `porta` = `{"gateway.host":"192.168.0.175",
-"gateway.port":6969}` via `build-envelope.sh 192.168.0.175`, flash, confirm the node
-polls `.175` (proves baked nested property → runtime `firmware.config["porta"]` as a
-map); and confirm a build with the property removed logs the provisioning error and
-sleeps.
+**On-device — VERIFIED 2026-06-03** (node `30aea41a6208`, gateway on `.175`):
+- Flashed via `toit tool firmware flash --config device.json` (wifi + porta groups) →
+  node printed `supervisor: polling 192.168.0.175:6969`, connected, and reported. Proves
+  the provisioned nested group surfaces at runtime as `firmware.config["porta"]` (a map),
+  over **both** the deep-sleep first-poll and the always-on loop.
+- Unprovisioned (porta group absent) → printed `gateway address not provisioned
+  (firmware.config["porta"])` and deep-slept 30s, no poll. Strict-no-fallback confirmed.
+- Negative finding: a `property set porta` baked into the envelope is dropped by
+  `jag flash` (boots unprovisioned) — provisioning must use the `--config` channel (§3).
 
 ## 8. Out of scope
 
