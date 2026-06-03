@@ -9,7 +9,7 @@ import encoding.base64
 import .telemetry_buffer show TelemetryBuffer
 
 class TraceServiceProvider extends services.ServiceProvider
-    implements services.ServiceHandler:
+    implements TraceService services.ServiceHandler:
   buffer_/TelemetryBuffer
   constructor .buffer_:
     super "porta/trace" --major=0 --minor=2
@@ -19,8 +19,10 @@ class TraceServiceProvider extends services.ServiceProvider
     if index == TraceService.HANDLE-TRACE-INDEX: return handle-trace arguments
     unreachable
 
-  /** Buffers the trace as a panic entry, then returns $message so the system
-      still prints it to serial. Forwarding failures never swallow the trace. */
+  /** Buffers the trace as a panic entry, then returns $message (never null) so the
+      system still prints it to serial; returning null would suppress that. The
+      nullable return type matches the $TraceService interface. Forwarding failures
+      are traced but never propagate. */
   handle-trace message/ByteArray -> ByteArray?:
     catch --trace:
       buffer_.add {"kind": "panic", "text": base64.encode message}

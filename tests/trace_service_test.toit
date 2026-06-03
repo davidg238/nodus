@@ -23,8 +23,10 @@ main:
   expect-equals "panic" out[0]["kind"]
   expect-equals (base64.encode msg) out[0]["text"]  // base64 of the raw bytes
 
+  // NOTE: the next block intentionally triggers catch --trace, so the suite prints
+  // a BUFFER_FAIL exception trace below. That is expected output, not a test failure.
   // Forwarding failure must not swallow the trace: still returns the message.
-  tp := TraceServiceProvider ThrowingBuffer
+  tp := TraceServiceProvider (ThrowingBuffer)
   expect-identical msg (tp.handle-trace msg)
 
   print "trace service OK"
