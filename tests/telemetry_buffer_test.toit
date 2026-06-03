@@ -61,4 +61,28 @@ main:
   expect-equals "p1" da[1]["text"]
   expect-equals "p2" da[2]["text"]
 
+  // cap=1 holding a panic: the next add hits the all-panic path and is dropped.
+  bp1 := TelemetryBuffer --cap=1
+  bp1.add {"kind": "panic", "text": "first"}
+  bp1.add {"kind": "log", "text": "second"}   // dropped — the panic is protected
+  dbp1 := bp1.drain
+  expect-equals 2 dbp1.size                     // marker + the surviving panic
+  expect (dbp1[0]["text"].contains "dropped 1")
+  expect-equals "panic" dbp1[1]["kind"]
+  expect-equals "first" dbp1[1]["text"]
+
+  // Scan evicts the oldest NON-panic even when a panic is buried behind it.
+  mix := TelemetryBuffer --cap=3
+  mix.add {"kind": "log", "text": "m0"}        // oldest non-panic → the victim
+  mix.add {"kind": "panic", "text": "mp"}
+  mix.add {"kind": "log", "text": "m2"}
+  mix.add {"kind": "log", "text": "m3"}         // full → evict m0, keep panic
+  dmix := mix.drain
+  expect-equals 4 dmix.size                      // marker + panic + m2 + m3
+  expect (dmix[0]["text"].contains "dropped 1")
+  expect-equals "panic" dmix[1]["kind"]
+  expect-equals "mp" dmix[1]["text"]
+  expect-equals "m2" dmix[2]["text"]
+  expect-equals "m3" dmix[3]["text"]
+
   print "telemetry buffer OK"

@@ -2,8 +2,9 @@
 // one wake window. Lives in the spawned telemetry provider process; the supervisor
 // drains it once per wake before deep-sleep. RAM-only by design: deep-sleep wipes it.
 /**
-A bounded buffer of telemetry entries (each a Map). At capacity, $add drops the
-  oldest entry and counts the drop; $drain returns every buffered entry oldest-first
+A bounded buffer of telemetry entries (each a Map). At capacity, $add evicts the
+  oldest non-panic entry (or drops the incoming entry if every buffered entry is a
+  panic) and counts the drop; $drain returns every buffered entry oldest-first
   (a leading {"kind":"log"} marker noting how many were dropped, if any) and empties
   the buffer.
 */
