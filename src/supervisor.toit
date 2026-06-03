@@ -16,6 +16,7 @@ import .transport show WifiTransport GatewayClient
 import .schedule_store show ScheduleStore clock-us
 import .telemetry_buffer show TelemetryBuffer
 import .telemetry_service show TelemetryServiceClient TelemetryServiceProvider
+import .trace_service show TraceServiceProvider
 import .telemetry_codec show build-data-body
 import .config_store show load-config save-config set-config
 import .control_service show ControlServiceProvider
@@ -302,8 +303,9 @@ arm-wakeups inventory/Inventory -> none:
 spawn-remoting_ -> none:
   spawn::
     catch --trace:
-      provider := TelemetryServiceProvider (TelemetryBuffer --cap=128)
-      provider.install
+      buffer := TelemetryBuffer --cap=128
+      (TelemetryServiceProvider buffer).install
+      (TraceServiceProvider buffer).install
       // ControlService reads the NVS config blob live (its own bucket handle in
       // this spawned process), so a `set` drained later this wake is visible.
       config-bucket := storage.Bucket.open --flash BUCKET-NAME
