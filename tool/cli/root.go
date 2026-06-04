@@ -24,6 +24,7 @@ func NewRootCmd() *cobra.Command {
 		newRunCmd(),
 		newMonitorCmd(),
 		newPanicCmd(),
+		newFlashCmd(),
 	)
 	return root
 }
