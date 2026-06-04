@@ -25,6 +25,10 @@ class WatchdogRegistry:
   track name/string gid/int -> none:
     entries_[name] = Entry gid
 
+  /** Stops watching $name (its payload was removed). A no-op if $name is unknown. */
+  untrack name/string -> none:
+    entries_.remove name --if-absent=: null
+
   /** Registers $gid's checkin $deadline-ms and starts watching it. False if gid unknown. */
   arm gid/int deadline-ms/int now-us/int -> bool:
     e := find-by-gid_ gid

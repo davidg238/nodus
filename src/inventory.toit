@@ -87,6 +87,29 @@ class Inventory:
     dropped.do: | name/string | apps.remove name
     return dropped
 
+  /**
+  The installed run-loop ("managed") apps not present in $running (the set of names the
+    always-on supervisor is currently running and watching) — i.e. those that should be
+    hot-started this window. Pure, so the always-on start decision is host-testable apart
+    from the container operations. run-once apps are excluded (they are not supervised in
+    the always-on loop).
+  */
+  managed-to-start running/Set -> List:
+    result := []
+    apps.do: | name/string a/InstalledApp |
+      if a.lifecycle != LIFECYCLE-RUN-ONCE and not (running.contains name): result.add a
+    return result
+
+  /**
+  The names in $running that are no longer installed — i.e. payloads the always-on
+    supervisor must stop and stop watching this window (their image was removed by a
+    reconcile). Pure / host-testable counterpart of $managed-to-start.
+  */
+  managed-to-stop running/Set -> List:
+    result := []
+    running.do: | name/string | if not (apps.contains name): result.add name
+    return result
+
   /** Compares the goal against the inventory and returns what the supervisor must do. */
   reconcile goal/GoalState -> Reconciliation:
     to-fetch := []
