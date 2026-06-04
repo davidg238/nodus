@@ -31,6 +31,16 @@ OBSERVE ::= Duration --s=5
 /** Upper bound on how long the supervisor waits for run-once payloads before sleeping. */
 MAX-AWAKE ::= Duration --s=20
 
+/**
+A commanded `reboot` powers down for this brief interval and wakes via a full reboot.
+  The SDK exposes no plain software-reset primitive (only deep-sleep / firmware
+  upgrade-rollback / the watchdog), so a `reboot` uses a short deep-sleep — long enough to
+  flush the final serial line. NB: this surfaces next boot as reset-reason DEEPSLEEP; a
+  commanded reboot ideally reports reset category "software" (see #4 / issue #6 — a
+  node-side attribution follow-up, pending a porta-confirmed approach).
+*/
+REBOOT-DELAY ::= Duration --ms=250
+
 /** Always-on northbound window cadence. */
 REPORT-INTERVAL-S ::= 60
 /**
@@ -169,13 +179,19 @@ poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string poll-inte
   client/GatewayClient := (WifiTransport --host=gw.host --port=gw.port).connect
   try:
     goal-map := inventory.to-goal-map
+    reboot-requested := false
     // Drain: each "commands" RRQ returns the oldest undelivered command, or a
     // zero-byte body when the queue is exhausted.
     while true:
       bytes := client.fetch-bytes "commands?id=$id"
       if bytes.is-empty: break
       command := NodeCommand.decode bytes
-      if command.is-set-poll:
+      if command.is-reboot:
+        // Imperative one-shot (the queue delivers each command exactly once, so it never
+        // re-fires after the node returns). Deferred: apply after the report below.
+        reboot-requested = true
+        print "supervisor: reboot requested"
+      else if command.is-set-poll:
         poll-interval-s = command.interval-s
         bucket[POLL-INTERVAL-KEY] = poll-interval-s
         print "supervisor: poll interval now $(poll-interval-s)s"
@@ -216,6 +232,12 @@ poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string poll-inte
     body := build-report inventory --config=(load-config bucket) --uptime-us=clock-us --wakes=store.wakes
     client.put "report?id=$id" body
     print "supervisor: reported $(inventory.apps.size) app(s)"
+    if reboot-requested:
+      // End of poll: the batch drained and the report landed, so reboot now. deep-sleep is
+      // terminal (the chip power-cycles and re-enters main), so the finally below does not
+      // run — the power-down releases the link.
+      print "supervisor: rebooting (commanded by gateway)"
+      esp32.deep-sleep REBOOT-DELAY
     return poll-interval-s
   finally:
     client.close

@@ -9,6 +9,7 @@ VERB-SET-POLL-INTERVAL ::= "set-poll-interval"
 VERB-SET-CONSOLE ::= "set-console"
 VERB-SET ::= "set"
 VERB-SET-POWER-MODE ::= "set-power-mode"
+VERB-REBOOT ::= "reboot"
 
 /** One command pulled from the gateway, as a verb plus its argument map. */
 class NodeCommand:
@@ -31,6 +32,7 @@ class NodeCommand:
   is-set-console -> bool: return verb == VERB-SET-CONSOLE
   is-set -> bool: return verb == VERB-SET
   is-set-power-mode -> bool: return verb == VERB-SET-POWER-MODE
+  is-reboot -> bool: return verb == VERB-REBOOT
   app -> string?: return args.get "app"
   config-key -> string?: return args.get "key"
   config-value -> any: return args.get "value"
