@@ -27,10 +27,18 @@ func renderMetric(r apiclient.DataRow) string {
 		}
 		return "false"
 	case "float":
+		// NUMERIC affinity may have stored a whole-number float as INTEGER,
+		// so r.Value can be int64 13 with ValueType "float" — coerce to
+		// float64 and render with a guaranteed decimal point.
 		f := asFloat64(r.Value)
+		// NaN/±Inf have no JSON-legal rendering and FormatFloat would emit
+		// "NaN"/"+Inf" → the ".0" patch below mangles them further; degrade.
 		if math.IsNaN(f) || math.IsInf(f, 0) {
 			return "null"
 		}
+		// strconv.FormatFloat with -1 precision drops trailing zeros, so
+		// 13.0 → "13"; reinstate the ".0" tail when the rendered form has
+		// no decimal point and no exponent.
 		s := strconv.FormatFloat(f, 'f', -1, 64)
 		if !containsAny(s, ".eE") {
 			s += ".0"
