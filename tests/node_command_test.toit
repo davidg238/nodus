@@ -56,3 +56,13 @@ main:
   spm := NodeCommand.decode "{\"verb\":\"set-power-mode\",\"mode\":\"always-on\"}".to-byte-array
   expect spm.is-set-power-mode
   expect-equals "always-on" spm.mode
+
+  // reboot is an argument-less node-control verb; it is a no-op on the goal plane.
+  reboot := NodeCommand.decode "{\"verb\":\"reboot\"}".to-byte-array
+  expect reboot.is-reboot
+  expect-equals "reboot" reboot.verb
+  expect-not reboot.is-set-power-mode
+  expect-not reboot.is-set-poll
+  goal = {:}
+  apply-to-goal goal reboot          // reboot is a no-op on the goal plane
+  expect goal.is-empty
