@@ -133,7 +133,7 @@ func newRunCmd() *cobra.Command {
 				return err
 			}
 			c := apiclient.New(serverURL())
-			ex := exec.NewExecutor(newRunner(cmd.OutOrStdout(), verbose), cmd.OutOrStdout(), verbose)
+			ex := exec.NewExecutor(newRunner(cmd.OutOrStdout(), verbose), cmd.OutOrStdout(), false)
 			return runDeploy(cmd.OutOrStdout(), c, ex, device, appPath, opts, force)
 		},
 	}
