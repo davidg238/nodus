@@ -1,0 +1,4 @@
+name: wedge
+dependencies:
+  nodus:
+    path: ../..
