@@ -11,6 +11,7 @@ import .inventory show Inventory InstalledApp
 import .node_command show NodeCommand apply-to-goal
 import .node_id show mac-to-id
 import .report show build-report
+import .reset_category show reset-category
 import .image_writer show ImageStreamWriter
 import .flash_image show ContainerImageInstaller
 import .transport show WifiTransport GatewayClient
@@ -213,7 +214,8 @@ poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string poll-inte
     save-inventory bucket inventory
 
     // Report observed state before sleeping (audit + convergence).
-    body := build-report inventory --config=(load-config bucket) --uptime-us=clock-us --wakes=store.wakes
+    reset-code := esp32.reset-reason
+    body := build-report inventory --config=(load-config bucket) --uptime-us=clock-us --wakes=store.wakes --reset=(reset-category reset-code) --reset-code=reset-code
     client.put "report?id=$id" body
     print "supervisor: reported $(inventory.apps.size) app(s)"
     return poll-interval-s
