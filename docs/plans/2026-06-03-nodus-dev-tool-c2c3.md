@@ -107,14 +107,13 @@ go 1.26
 
 require (
 	github.com/davidg238/porta v0.0.0
-	github.com/spf13/cobra v1.8.1
+	github.com/spf13/cobra v1.10.2
 )
 
 replace github.com/davidg238/porta => ../../porta
 ```
 
-(cobra version: use whatever `~/workspaceToit/porta/go.mod` pins — check with
-`grep cobra ~/workspaceToit/porta/go.mod` and match it; `go mod tidy` will correct it anyway.)
+(cobra `v1.10.2` matches `~/workspaceToit/porta/go.mod`; `go mod tidy` will reconcile anyway.)
 
 - [ ] **Step 2: Port the three `build` source files**
 
