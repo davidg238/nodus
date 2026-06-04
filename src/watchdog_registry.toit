@@ -10,6 +10,7 @@ class Entry:
   last-checkin-us/int := 0
   armed/bool := false           // true once the payload has registered a deadline
   restart-count/int := 0
+  abandoned-announced/bool := false  // true once the cap-reached event has been reported
   constructor initial-gid/int: gid = initial-gid
 
 /**
@@ -20,6 +21,14 @@ class WatchdogRegistry:
   entries_/Map ::= {:}          // name/string -> Entry
   max-restarts_/int
   constructor --max-restarts/int=3: max-restarts_ = max-restarts
+
+  /** The restart cap (a payload is restarted at most this many times). */
+  max-restarts -> int: return max-restarts_
+
+  /** Restarts performed for $name so far (0 if unknown). */
+  restart-count name/string -> int:
+    e := entries_.get name --if-absent=: return 0
+    return e.restart-count
 
   /** Records that a managed container for $name started with caller id $gid. */
   track name/string gid/int -> none:
@@ -47,6 +56,20 @@ class WatchdogRegistry:
     entries_.do: | name/string e/Entry |
       if e.armed and e.restart-count < max-restarts_:
         if (now-us - e.last-checkin-us) > (e.deadline-ms * 1000): result.add name
+    return result
+
+  /**
+  Names that have exhausted their restart cap and are overdue again — the supervisor
+    has given up restarting them. Each is returned exactly once (subsequent calls omit it)
+    so the caller can announce the cap northbound without re-emitting every window.
+  */
+  newly-abandoned now-us/int -> List:
+    result := []
+    entries_.do: | name/string e/Entry |
+      if e.armed and e.restart-count >= max-restarts_ and not e.abandoned-announced:
+        if (now-us - e.last-checkin-us) > (e.deadline-ms * 1000):
+          e.abandoned-announced = true
+          result.add name
     return result
 
   /** After restarting $name: adopt $new-gid and disarm (await re-register), bumping the count. */
