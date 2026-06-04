@@ -295,9 +295,10 @@ Restarts every managed payload whose checkin is overdue: stop the old container,
   Bounded by the registry's restart cap (after which `expired` stops returning it).
 */
 sweep-watchdog wd/WatchdogServiceProvider managed/Map inventory/Inventory -> none:
-  (wd.expired Time.monotonic-us).do: | name/string |
+  now := Time.monotonic-us
+  (wd.expired now).do: | name/string |
     esp32.watchdog-reset    // re-feed per restart so N wedged payloads can't starve the chip
-    print "supervisor: payload $name missed its checkin — restarting"
+    restarted := false
     catch --trace:
       old/containers.Container? := managed.get name
       if old: catch: with-timeout STOP-CAP: old.stop
@@ -306,7 +307,18 @@ sweep-watchdog wd/WatchdogServiceProvider managed/Map inventory/Inventory -> non
         fresh := containers.start a.id
         managed[name] = fresh
         wd.retrack name fresh.gid
-        print "supervisor: restarted $name (gid=$fresh.gid)"
+        restarted = true
+        // Forward the restart cause northbound, not just the payload's reboot effect.
+        log-watchdog-event_ "watchdog: $name missed checkin — restart $(wd.restart-count name)/$(wd.max-restarts) (gid=$fresh.gid)"
+    // A missed checkin whose restart did not complete (image gone, or start threw) must
+    // still surface northbound — otherwise the cause is buried in a serial-only trace.
+    if not restarted:
+      log-watchdog-event_ "watchdog: $name missed checkin — restart failed (image missing or won't start)"
+  // A payload that exhausted its cap and is still overdue is abandoned — announce it
+  // once so northbound silence reads as "given up", not "healthy & quiet" or "offline".
+  (wd.newly-abandoned now).do: | name/string |
+    esp32.watchdog-reset    // bound the feed gap if several payloads abandon at once
+    log-watchdog-event_ "watchdog: $name abandoned after $(wd.max-restarts) restarts — no longer restarting"
 
 /** Re-arms GPIO (ext1) wake sources declared by installed apps' triggers. */
 arm-wakeups inventory/Inventory -> none:
@@ -330,6 +342,30 @@ spawn-remoting_ -> none:
       control.install
       print "supervisor: telemetry + control providers registered"
       while true: sleep (Duration --s=3600)  // outlive the wake window; deep-sleep ends it
+
+/**
+Records a supervisor-originated watchdog lifecycle line to serial AND (best-effort) the
+  shared telemetry buffer, so the gateway sees WHY a payload restarted / was abandoned —
+  not just the payload's reboot effect. The supervisor main process has no buffer handle,
+  so it opens a short-lived self-client (the same RPC path $flush-telemetry_ drains). Any
+  RPC failure is traced and never blocks the restart logic.
+
+  Delivery is best-effort, like all telemetry: the entry is a $kind "log" so porta's
+  monitor surfaces it with no porta change, but it ships only under the console-forward
+  gate and is evictable under buffer pressure (only "panic" entries survive eviction).
+  The once-only "abandoned" event is therefore not a delivery guarantee — durable /
+  always-ship delivery of watchdog health events is a follow-up to coordinate with porta
+  (a protected telemetry kind, or a dedicated health channel). See issue #3.
+*/
+log-watchdog-event_ text/string -> none:
+  print "supervisor: $text"
+  catch --trace:
+    tclient := TelemetryServiceClient
+    tclient.open
+    try:
+      tclient.log text
+    finally:
+      tclient.close
 
 /**
 Drains the telemetry buffer (a client call to the spawned provider) and, if any
