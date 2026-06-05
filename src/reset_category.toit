@@ -32,3 +32,17 @@ reset-category code/int -> string:
   if code == esp32.RESET-BROWNOUT: return "brownout"
   if code == esp32.RESET-POWER-GLITCH: return "brownout"   // supply-voltage fault → brownout family
   return "unknown"
+
+/**
+Resolves the reset category to report for this wake. Normally the platform mapping of
+  $code via $reset-category, but when $reboot-commanded is set the node overrides it to
+  `"software"`: a gateway-commanded reboot deep-sleeps to reboot (the SDK has no SW-reset
+  primitive), so it wakes as reset-reason DEEPSLEEP — indistinguishable from a duty-cycle
+  wake. The supervisor persists a one-shot marker before that deep-sleep and reads it here,
+  attributing the cause out-of-band (it knows it commanded the reboot). The raw $code is
+  carried separately as `reset_code`, so `reset` and `reset_code` deliberately disagree
+  (category = node attribution, code = mechanism). Kept pure so the override is host-tested.
+*/
+reset-for-report code/int --reboot-commanded/bool -> string:
+  if reboot-commanded: return "software"
+  return reset-category code
