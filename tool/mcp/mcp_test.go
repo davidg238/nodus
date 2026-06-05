@@ -3,6 +3,7 @@ package mcp
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -114,5 +115,58 @@ containers:
 	}
 	if res == nil || !res.IsError || out.Error == nil || out.Error.Code != "node_unknown_identity" {
 		t.Fatalf("want node_unknown_identity, out=%+v", out)
+	}
+}
+
+func TestTelemetryTail(t *testing.T) {
+	rows := []apiclient.DataRow{
+		{TS: 100, Kind: "log", Text: "hello"},
+		{TS: 250, Kind: "metric", Name: "pm25", Value: 14.0, ValueType: "float"},
+	}
+	h := newHandlers(t, "v2.0.0-alpha.192", rows)
+	_, out, err := h.telemetryTail(context.Background(), &sdk.CallToolRequest{},
+		telemetryTailInput{Node: "sel", Limit: 100})
+	if err != nil {
+		t.Fatalf("telemetryTail: %v", err)
+	}
+	if len(out.Rows) != 2 || out.Rows[0].TSUs != 100 || out.Rows[1].Name != "pm25" {
+		t.Fatalf("rows = %+v", out.Rows)
+	}
+	if out.NextAfterUs != 250 {
+		t.Errorf("next_after_us = %d, want 250", out.NextAfterUs)
+	}
+}
+
+func TestTelemetryTailEmptyKeepsCursor(t *testing.T) {
+	h := newHandlers(t, "v2.0.0-alpha.192", nil)
+	_, out, err := h.telemetryTail(context.Background(), &sdk.CallToolRequest{},
+		telemetryTailInput{Node: "sel", AfterUs: 999, Limit: 50})
+	if err != nil {
+		t.Fatalf("telemetryTail: %v", err)
+	}
+	if len(out.Rows) != 0 || out.NextAfterUs != 999 {
+		t.Fatalf("empty tail should echo the cursor, got %+v", out)
+	}
+}
+
+type errReader struct{}
+
+func (errReader) QueryTelemetryAfter(string, int64, string, int) ([]apiclient.DataRow, error) {
+	return nil, fmt.Errorf("boom")
+}
+
+func TestTelemetryTailErrorIsReported(t *testing.T) {
+	h := newHandlers(t, "v2.0.0-alpha.192", nil)
+	h.rd = errReader{}
+	res, out, err := h.telemetryTail(context.Background(), &sdk.CallToolRequest{},
+		telemetryTailInput{Node: "sel", AfterUs: 5})
+	if err != nil {
+		t.Fatalf("expected error reported in result, not as Go error: %v", err)
+	}
+	if res == nil || !res.IsError || len(res.Content) == 0 {
+		t.Fatalf("want IsError result with content, got res=%+v", res)
+	}
+	if out.NextAfterUs != 5 {
+		t.Errorf("cursor should be echoed on error, got %d", out.NextAfterUs)
 	}
 }
