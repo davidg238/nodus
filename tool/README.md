@@ -24,7 +24,7 @@ Compiles each container in a pod YAML with the pinned SDK and enqueues the resul
 
 - `pod_path` — absolute path on Machine A's working tree to the pod YAML.
 - `node` — porta node selector (id or name).
-- `force` — deploy even if the pod's `sdk-version` differs from the node's reported SDK (default false).
+- `force` — deploy even when the build SDK differs from the node's reported SDK (skips both the pod-declared-SDK check and the node-vs-toolchain SDK-match refusal; never skips the unknown-identity block). Default false.
 
 Behaviour is **additive and fire-and-enqueue**: only the containers listed in the pod are touched; the tool returns per-container `command_id`s immediately without waiting for the node to apply them. The node converges on its own poll cadence via reconcile + hot-swap. Confirm convergence separately (e.g. via `telemetry_tail` or `porta monitor`).
 
@@ -62,7 +62,7 @@ Per-container fields:
 - `triggers` — list of trigger strings using the flag-string grammar: `boot`, `gpio-high=<pin>`, `interval=<seconds>`. Optional (defaults to none).
 - `runlevel` — integer runlevel (default 3). Optional.
 
-`sdk-version` at the pod level must match the node's reported SDK unless `force` is true. Omitting `sdk-version` skips the guard (not recommended for production deploys).
+`sdk-version` at the pod level must match the local toolchain SDK unless `force` is true; `force` also skips the node-vs-toolchain SDK-match refusal (but never the unknown-identity block). Omitting `sdk-version` skips the pod-declared guard (not recommended for production deploys).
 
 ### Structured errors
 
