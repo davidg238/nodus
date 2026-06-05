@@ -9,7 +9,8 @@ conforms to — see [porta's `docs/PROTOCOL.md`](https://github.com/davidg238/po
 
 ## Documentation
 
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — the keeper lifecycle, module map, and how it relates to the gateway. **Start here.**
+- [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md) — end-to-end setup: run a porta gateway, flash a node, deploy a payload, observe telemetry. **New here? Start here.**
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — the keeper lifecycle, module map, and how it relates to the gateway.
 - [`docs/CLI.md`](docs/CLI.md) — the `nodus` dev-tool command reference (`run`, `monitor`, `panic`, `flash`, `mcp`).
 - [`tool/README.md`](tool/README.md) — the `nodus mcp` writable control plane (pod_deploy / telemetry_tail).
 - [`examples/README.md`](examples/README.md) — what each example demonstrates and how to deploy it.
