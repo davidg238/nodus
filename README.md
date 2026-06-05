@@ -5,8 +5,17 @@ loader/supervisor — "the keeper" — plus node services, packaged as a Toit pa
 keeper polls a gateway over UDP/TFTP, installs the delivered container image, runs it per
 its declared lifecycle, deep-sleeps, and re-polls. It is one of potentially several node
 implementations; the gateway (the **porta** repo) owns the wire protocol that every node
-conforms to — see [porta's `docs/PROTOCOL.md`](https://github.com/davidg238/porta/blob/master/docs/PROTOCOL.md). Start with `CLAUDE.md` for orientation,
-then `docs/` for the specs and plans.
+conforms to — see [porta's `docs/PROTOCOL.md`](https://github.com/davidg238/porta/blob/master/docs/PROTOCOL.md).
+
+## Documentation
+
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — the keeper lifecycle, module map, and how it relates to the gateway. **Start here.**
+- [`docs/CLI.md`](docs/CLI.md) — the `nodus` dev-tool command reference (`run`, `monitor`, `panic`, `flash`, `mcp`).
+- [`tool/README.md`](tool/README.md) — the `nodus mcp` writable control plane (pod_deploy / telemetry_tail).
+- [`examples/README.md`](examples/README.md) — what each example demonstrates and how to deploy it.
+- [`docs/PANIC-REPORTING.md`](docs/PANIC-REPORTING.md) — how panics travel node → gateway.
+- `docs/specs/` and `docs/plans/` — dated design specs and implementation plans (development history).
+- `CLAUDE.md` — repo orientation for agents.
 
 ## Quickstart
 
