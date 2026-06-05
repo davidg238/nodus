@@ -244,7 +244,11 @@ poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string poll-inte
     // reset_code stays 8/deep-sleep, so reset and reset_code deliberately disagree).
     reboot-attributed := bucket.get REBOOT-COMMANDED-KEY --if-absent=: false
     reset := reset-for-report reset-code --reboot-commanded=reboot-attributed
-    body := build-report inventory --config=(load-config bucket) --uptime-us=clock-us --wakes=store.wakes --reset=reset --reset-code=reset-code
+    // Effective check-in cadence: always-on reports every REPORT-INTERVAL-S; deep-sleep
+    // reports once per poll-interval. poll-interval-s is this wake's reconciled value.
+    power-mode := bucket.get POWER-MODE-KEY --if-absent=: POWER-MODE-DEEP-SLEEP
+    report-interval := power-mode == POWER-MODE-ALWAYS-ON ? REPORT-INTERVAL-S : poll-interval-s
+    body := build-report inventory --config=(load-config bucket) --uptime-us=clock-us --wakes=store.wakes --reset=reset --reset-code=reset-code --report-interval=report-interval
     client.put "report?id=$id" body
     print "supervisor: reported $(inventory.apps.size) app(s)"
     // Clear the one-shot marker only after the report carrying "software" has landed, so a
