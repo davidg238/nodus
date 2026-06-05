@@ -283,11 +283,52 @@ run-always-on bucket/storage.Bucket inventory/Inventory id/string poll-interval-
       with-timeout POLL-CAP:
         poll-interval-s = poll-and-reconcile bucket inventory id poll-interval-s store gw
         store.last-poll-us = clock-us
+    // Apply the reconcile's lifecycle deltas now (not at the next boot): hot-start newly
+    // installed run-loop payloads and stop ones removed from inventory.
+    reconcile-managed_ wd managed inventory
     sweep-watchdog wd managed inventory
     catch --trace:
       with-timeout FLUSH-CAP:
         if (bucket.get CONSOLE-KEY --if-absent=: false): flush-telemetry_ id gw
     sleep REPORT-INTERVAL
+
+/**
+Converges the running run-loop ("managed") payloads with the inventory after a reconcile,
+  so a runtime `container install --lifecycle run-loop` (or removal) takes effect this
+  window instead of at the next supervisor boot — closing the always-on reboot-to-apply
+  gap. Stops + untracks payloads removed from the inventory, then hot-starts + tracks
+  installed run-loop payloads not yet running. Each container op is bounded/best-effort
+  (a stuck stop or a failed start neither stalls the loop nor blocks the others), and the
+  HW watchdog is fed per op so a batch of changes can't starve the chip.
+
+  In-place image *updates* (a tracked payload whose installed image changed) are not yet
+  re-applied here — the running container keeps the old image until the WatchdogService
+  restarts it or the node reboots. Tracked as a follow-up; this closes only the
+  install/remove gap (#5).
+*/
+reconcile-managed_ wd/WatchdogServiceProvider managed/Map inventory/Inventory -> none:
+  // Deliberately not wrapped in with-timeout: there is no unbounded blocking call here
+  // (containers.start does not block on the payload; c.stop is capped at STOP-CAP), and a
+  // single outer cap would wrongly bound a whole batch of start/stop ops. Each op feeds
+  // the HW watchdog instead.
+  running := {}                                  // Set of currently-running managed names.
+  managed.keys.do: running.add it
+  (inventory.managed-to-stop running).do: | name/string |
+    esp32.watchdog-reset
+    print "supervisor: stopping $name (removed from inventory)"
+    c/containers.Container? := managed.get name
+    if c: catch --trace: with-timeout STOP-CAP: c.stop
+    managed.remove name
+    wd.untrack name
+  (inventory.managed-to-start running).do: | a/InstalledApp |
+    esp32.watchdog-reset
+    container/containers.Container? := null
+    e := catch --trace: container = containers.start a.id
+    if e: print "supervisor: could not hot-start $a.name ($a.id): $e"
+    else:
+      print "supervisor: hot-started $a.name ($a.id, $a.lifecycle, gid=$container.gid)"
+      managed[a.name] = container
+      wd.track a.name container.gid
 
 /**
 Restarts every managed payload whose checkin is overdue: stop the old container, start
