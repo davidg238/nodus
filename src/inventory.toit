@@ -110,6 +110,23 @@ class Inventory:
     running.do: | name/string | if not (apps.contains name): result.add name
     return result
 
+  /**
+  The installed run-loop ("managed") apps whose image changed under a running container:
+    $running-ids maps a running payload's name to the image id its container was started
+    from, and this returns those whose currently-installed id differs — i.e. a reconcile
+    fetched a new CRC while the old image is still running. These need an in-place hot-swap
+    (stop the stale container, uninstall its old image, start the new one). Pure, so the
+    update decision is host-testable apart from the container operations; complements
+    $managed-to-start (a payload absent from $running-ids is a start, not a swap).
+  */
+  managed-to-update running-ids/Map -> List:
+    result := []
+    apps.do: | name/string a/InstalledApp |
+      if a.lifecycle != LIFECYCLE-RUN-ONCE:
+        running-id/uuid.Uuid? := running-ids.get name
+        if running-id != null and running-id != a.id: result.add a
+    return result
+
   /** Compares the goal against the inventory and returns what the supervisor must do. */
   reconcile goal/GoalState -> Reconciliation:
     to-fetch := []
