@@ -76,12 +76,25 @@ main:
   expect-equals ["gone"] (managed-inv.managed-to-stop {"a", "gone"})
 
   // A still-installed, still-running payload whose image id changed is neither started
-  // nor stopped: the helpers key on name. In-place image updates are out of scope here
-  // (the old container keeps running until a watchdog restart or reboot).
-  updated-a := InstalledApp --name="a" --id=(uuid.Uuid.uuid5 "" "a-v2") --size=2 --crc=2 --triggers=t --runlevel=3 --lifecycle="run-loop"
+  // nor stopped: those helpers key on name. The image swap is surfaced by managed-to-update,
+  // which keys on the running image id.
+  id-v2 := uuid.Uuid.uuid5 "" "a-v2"
+  updated-a := InstalledApp --name="a" --id=id-v2 --size=2 --crc=2 --triggers=t --runlevel=3 --lifecycle="run-loop"
   updated-inv := Inventory {"a": updated-a}
   expect-equals [] (updated-inv.managed-to-start {"a"})
   expect-equals [] (updated-inv.managed-to-stop {"a"})
+
+  // managed-to-update: running id differs from the installed id → the payload needs an
+  // in-place hot-swap (stop old, uninstall old image, start new).
+  expect-equals ["a"] ((updated-inv.managed-to-update {"a": id}).map: (it as InstalledApp).name)
+  // Same id running → no update (already on the installed image).
+  expect-equals [] (updated-inv.managed-to-update {"a": id-v2})
+  // A payload not currently running (name absent from the running map) is not an update —
+  // that's the managed-to-start case, not a swap of a live container.
+  expect-equals [] (updated-inv.managed-to-update {:})
+  // run-once apps are never managed/hot-swapped, even with a changed id.
+  once-inv := Inventory {"c": (InstalledApp --name="c" --id=id-v2 --size=1 --crc=2 --triggers=t --runlevel=3)}
+  expect-equals [] (once-inv.managed-to-update {"c": id})
 
   // encode/decode round-trip
   tree := inv.encode
