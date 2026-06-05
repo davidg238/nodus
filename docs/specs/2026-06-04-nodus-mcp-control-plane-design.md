@@ -212,6 +212,7 @@ the existing CLI preconditions, classified by the MCP layer from the errors that
 | `pod_invalid` | unparseable YAML / unknown or unsupported key / missing entrypoint / bad trigger grammar |
 | `node_unknown_identity` | node hasn't reported chip/sdk yet (can't SDK-guard) |
 | `sdk_mismatch` | build SDK ≠ node SDK and `force` false — message names both versions + the `force` escape |
+| `toolchain_error` | the local Toit toolchain SDK version can't be read (broken/missing toolchain) |
 | `compile_failed` | `toit compile` non-zero (detail = stderr) |
 | `enqueue_failed` | porta Install/API error (detail = HTTP status/body) |
 | `node_not_found` | selector matches no node |
