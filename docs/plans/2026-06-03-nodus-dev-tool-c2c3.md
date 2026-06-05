@@ -1435,7 +1435,7 @@ but verify the exact channel `nodus flash` will wrap.
 - [ ] **Step 2: Write `/tmp/device.json`**:
 
 ```json
-{ "wifi":  { "wifi.ssid": "test-ssid", "wifi.password": "test-psk" },
+{ "wifi":  { "wifi.ssid": "<ssid>", "wifi.password": "<psk>" },
   "porta": { "gateway.host": "192.168.0.175", "gateway.port": 6969 } }
 ```
 
@@ -1893,7 +1893,7 @@ superpowers:verification-before-completion).
 
 - [ ] **Step 2: Flash a blank ESP32** (board on `/dev/ttyUSB0`):
 ```
-/tmp/nodus flash --port /dev/ttyUSB0 --ssid test-ssid --psk test-psk --gateway 192.168.0.175 -v
+/tmp/nodus flash --port /dev/ttyUSB0 --ssid <ssid> --psk <psk> --gateway 192.168.0.175 -v
 ```
 Expected: narrated steps (download/reuse envelope → compile → relocate → install → flash).
 

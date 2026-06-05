@@ -11,3 +11,6 @@
 host/image
 host/image.crc32
 host/firmware
+
+# Local secrets — provisioning credentials, never commit
+docs/secrets.md
