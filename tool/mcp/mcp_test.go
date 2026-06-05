@@ -3,10 +3,12 @@ package mcp
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/davidg238/porta/devsdk/apiclient"
@@ -168,5 +170,85 @@ func TestTelemetryTailErrorIsReported(t *testing.T) {
 	}
 	if out.NextAfterUs != 5 {
 		t.Errorf("cursor should be echoed on error, got %d", out.NextAfterUs)
+	}
+}
+
+func TestNewServerRegistersTools(t *testing.T) {
+	api := apiclient.New("http://127.0.0.1:0")
+	ex := exec.NewExecutor(stubRunner{sdk: "v2.0.0-alpha.192"}, &bytes.Buffer{}, false)
+	srv := NewServer(api, ex)
+
+	ctx := context.Background()
+	st, ct := sdk.NewInMemoryTransports()
+	ss, err := srv.Connect(ctx, st, nil)
+	if err != nil {
+		t.Fatalf("server connect: %v", err)
+	}
+	defer ss.Close()
+	client := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "v0"}, nil)
+	cs, err := client.Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatalf("client connect: %v", err)
+	}
+	defer cs.Close()
+	lt, err := cs.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatalf("list tools: %v", err)
+	}
+	names := map[string]bool{}
+	for _, tl := range lt.Tools {
+		names[tl.Name] = true
+	}
+	if !names["pod_deploy"] || !names["telemetry_tail"] {
+		t.Fatalf("expected both tools registered, got %v", names)
+	}
+}
+
+func TestIsTailnetAddr(t *testing.T) {
+	if !isTailnetAddr("100.101.102.103:7777") {
+		t.Error("CGNAT 100.64/10 should be tailnet")
+	}
+	if isTailnetAddr("0.0.0.0:7777") || isTailnetAddr("192.168.1.5:7777") {
+		t.Error("non-CGNAT should not be tailnet")
+	}
+	if !isTailnetAddr("100.65.0.1") { // bare IP, no port — exercises the SplitHostPort fallback
+		t.Error("bare CGNAT IP should be tailnet")
+	}
+}
+
+func TestPodDeployRoundTripStructuredError(t *testing.T) {
+	api := apiclient.New("http://127.0.0.1:0")
+	ex := exec.NewExecutor(stubRunner{sdk: "v2.0.0-alpha.192"}, &bytes.Buffer{}, false)
+	srv := NewServer(api, ex)
+
+	ctx := context.Background()
+	st, ct := sdk.NewInMemoryTransports()
+	ss, err := srv.Connect(ctx, st, nil)
+	if err != nil {
+		t.Fatalf("server connect: %v", err)
+	}
+	defer ss.Close()
+	client := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "v0"}, nil)
+	cs, err := client.Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatalf("client connect: %v", err)
+	}
+	defer cs.Close()
+
+	res, err := cs.CallTool(ctx, &sdk.CallToolParams{
+		Name:      "pod_deploy",
+		Arguments: map[string]any{"pod_path": "/no/such/dir/x.pod.yaml", "node": "sel"},
+	})
+	if err != nil {
+		t.Fatalf("call tool transport error: %v", err)
+	}
+	if !res.IsError {
+		t.Fatalf("expected IsError result, got %+v", res)
+	}
+	// The structured error must reach the client. Marshal StructuredContent and
+	// assert it carries the pod_invalid code.
+	raw, _ := json.Marshal(res.StructuredContent)
+	if !strings.Contains(string(raw), "pod_invalid") {
+		t.Fatalf("structured content missing pod_invalid code: %s", raw)
 	}
 }
