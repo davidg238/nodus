@@ -54,6 +54,7 @@ class WatchdogServiceProvider extends services.ServiceProvider
 
   // Synchronized registry surface (handler tasks + supervisor loop share the registry).
   track name/string gid/int -> none: mutex_.do: registry_.track name gid
+  untrack name/string -> none: mutex_.do: registry_.untrack name
   arm gid/int deadline-ms/int now-us/int -> bool:
     result := mutex_.do: registry_.arm gid deadline-ms now-us
     return result

@@ -18,6 +18,15 @@ main:
   reg2.track "svc" 200
   expect-equals [] (reg2.expired 9_999_999)
 
+  // untrack stops watching a payload (e.g. it was removed); unknown name is a no-op.
+  reg-u := WatchdogRegistry --max-restarts=3
+  reg-u.track "vin" 1
+  reg-u.arm 1 1000 0
+  expect-equals ["vin"] (reg-u.expired 2_000_000)
+  reg-u.untrack "vin"
+  expect-equals [] (reg-u.expired 2_000_000)   // no longer watched
+  reg-u.untrack "absent"                        // no-op, no throw
+
   // checkin/arm for an unknown gid is a no-op returning false.
   expect-not (reg2.checkin 999 0)
   expect-not (reg2.arm 999 1000 0)

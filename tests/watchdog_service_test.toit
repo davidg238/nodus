@@ -14,6 +14,11 @@ main:
   expect (p.arm 101 1000 2_000_000)
   expect-equals ["vin"] (p.expired 3_200_000)
 
+  // untrack is delegated through the mutex onto the registry.
+  p.untrack "vin"
+  expect-equals [] (p.expired 3_200_000)  // no longer watched
+  p.untrack "absent"                       // no-op
+
   // The watchdog-telemetry surface (max-restarts / restart-count / newly-abandoned) is
   // delegated through the mutex onto the registry, keyed by name.
   q := WatchdogServiceProvider --max-restarts=2
