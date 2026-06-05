@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bufio"
-	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -10,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/davidg238/nodus/tool/build"
+	"github.com/davidg238/nodus/tool/deploy"
 	"github.com/davidg238/porta/devsdk/apiclient"
 	"github.com/davidg238/porta/devsdk/exec"
 	"github.com/spf13/cobra"
@@ -31,36 +30,21 @@ type deployOpts struct {
 // the SDK match refusal (but not the unknown-identity block). The server stamps
 // issued_by="api".
 func runDeploy(out io.Writer, c *apiclient.Client, ex *exec.Executor, sel, appPath string, opts deployOpts, force bool) error {
-	_, sdk, err := c.NodeIdentity(sel)
+	spec := deploy.ContainerSpec{
+		Name: opts.Name, Entrypoint: appPath, Lifecycle: opts.Lifecycle,
+		Triggers: opts.Triggers, Runlevel: opts.Runlevel,
+	}
+	res, err := deploy.Deploy(ex, c, sel, "", []deploy.ContainerSpec{spec}, force)
 	if err != nil {
-		return err
+		return err // guard failure (unknown identity / sdk mismatch / node not found)
 	}
-	if sdk == "" {
-		return fmt.Errorf("node %s hasn't reported its firmware identity yet — wait for a check-in (or flash it via `nodus flash`) before deploying", sel)
+	cr := res.Containers[0]
+	if cr.Err != nil {
+		return cr.Err // build/enqueue failure → propagate as the run error
 	}
-	active, err := build.SDKVersion(ex)
-	if err != nil {
-		return err
-	}
-	if !force {
-		if err := build.CheckSDK(sdk, active); err != nil {
-			return err
-		}
-	}
-	img, snapPath, cleanup, err := build.Build(ex, appPath)
-	if err != nil {
-		return err
-	}
-	defer cleanup()
-	cmdID, nodeID, size, err := c.Install(sel, opts.Name, bytes.NewReader(img), apiclient.InstallOpts{
-		Lifecycle: opts.Lifecycle, Runlevel: opts.Runlevel, Triggers: opts.Triggers,
-	})
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(out, "%s: built %s (%d B), enqueued run (command #%d)\n", nodeID, opts.Name, size, cmdID)
-	if _, rerr := build.RetainSnapshot(ex, snapPath); rerr != nil {
-		fmt.Fprintf(out, "warning: snapshot not retained for panic decode: %v\n", rerr)
+	fmt.Fprintf(out, "%s: built %s (%d B), enqueued run (command #%d)\n", res.Node, cr.Name, cr.Size, cr.CommandID)
+	if cr.RetainWarning != "" {
+		fmt.Fprintf(out, "warning: %s\n", cr.RetainWarning)
 	}
 	if opts.PowerMode != "" {
 		if _, _, err := c.Command(sel, "set-power-mode", map[string]any{"mode": opts.PowerMode}); err != nil {
