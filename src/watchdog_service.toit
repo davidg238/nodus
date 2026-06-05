@@ -63,4 +63,11 @@ class WatchdogServiceProvider extends services.ServiceProvider
   expired now-us/int -> List:
     result := mutex_.do: registry_.expired now-us
     return result
+  newly-abandoned now-us/int -> List:
+    result := mutex_.do: registry_.newly-abandoned now-us
+    return result
   retrack name/string new-gid/int -> none: mutex_.do: registry_.retrack name new-gid
+  restart-count name/string -> int:
+    result := mutex_.do: registry_.restart-count name
+    return result
+  max-restarts -> int: return registry_.max-restarts
