@@ -49,7 +49,7 @@ name: vin
 sdk-version: v2.0.0-alpha.192
 containers:
   vin:
-    entrypoint: vindriktning.toit
+    entrypoint: vin.toit
     lifecycle: run-loop
     triggers: [boot]
     runlevel: 3

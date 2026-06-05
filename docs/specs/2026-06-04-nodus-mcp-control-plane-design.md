@@ -139,7 +139,7 @@ name: vin-stack                       # optional, informational
 sdk-version: v2.0.0-alpha.192         # optional; if present must equal host SDK_VERSION (guard)
 containers:
   vin:
-    entrypoint: examples/vindriktning/vindriktning.toit   # required; relative to the pod file's dir
+    entrypoint: examples/vindriktning/vin.toit   # required; relative to the pod file's dir
     lifecycle: run-loop               # nodus extension (Artemis has none): run-once | run-loop
     triggers: [boot]                  # nodus flag-grammar strings: boot, gpio-high=21, interval=30, …
     runlevel: 3                       # optional, default 3
