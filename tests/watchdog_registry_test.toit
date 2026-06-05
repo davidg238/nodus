@@ -34,3 +34,29 @@ main:
   reg3.retrack "vin" 3                  // restart #2 -> hits cap
   reg3.arm 3 1000 4_000_000
   expect-equals [] (reg3.expired 6_000_000) // over cap: give up, never expired again
+
+  // The cap and per-name restart count are observable (for watchdog telemetry).
+  reg4 := WatchdogRegistry --max-restarts=3
+  expect-equals 3 reg4.max-restarts
+  reg4.track "p" 10
+  reg4.arm 10 1000 0
+  expect-equals 0 (reg4.restart-count "p")
+  reg4.retrack "p" 11
+  expect-equals 1 (reg4.restart-count "p")
+  expect-equals 0 (reg4.restart-count "unknown") // unknown name -> 0
+
+  // newly-abandoned: a payload that exhausted its restarts and is overdue again is
+  // reported exactly once (so the supervisor can announce the cap, not just go silent).
+  reg5 := WatchdogRegistry --max-restarts=2
+  reg5.track "w" 1
+  reg5.arm 1 1000 0
+  expect-equals ["w"] (reg5.expired 2_000_000)
+  reg5.retrack "w" 2                            // restart #1
+  reg5.arm 2 1000 2_000_000
+  expect-equals ["w"] (reg5.expired 4_000_000)
+  reg5.retrack "w" 3                            // restart #2 -> at cap
+  reg5.arm 3 1000 4_000_000                     // fresh container re-armed, then wedges
+  expect-equals [] (reg5.expired 6_000_000)     // at cap: not restartable
+  expect-equals [] (reg5.newly-abandoned 4_100_000) // at cap but not yet overdue
+  expect-equals ["w"] (reg5.newly-abandoned 6_000_000) // at cap AND overdue -> abandoned
+  expect-equals [] (reg5.newly-abandoned 7_000_000)    // reported once only
