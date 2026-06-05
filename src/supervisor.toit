@@ -1,6 +1,7 @@
 // device/supervisor.toit
 import esp32
 import net
+import uuid
 import encoding.json
 import system.firmware
 import system.storage
@@ -339,14 +340,16 @@ Converges the running run-loop ("managed") payloads with the inventory after a r
   so a runtime `container install --lifecycle run-loop` (or removal) takes effect this
   window instead of at the next supervisor boot — closing the always-on reboot-to-apply
   gap. Stops + untracks payloads removed from the inventory, then hot-starts + tracks
-  installed run-loop payloads not yet running. Each container op is bounded/best-effort
-  (a stuck stop or a failed start neither stalls the loop nor blocks the others), and the
-  HW watchdog is fed per op so a batch of changes can't starve the chip.
+  installed run-loop payloads not yet running, and hot-swaps payloads whose installed image
+  changed (an in-place update). Each container op is bounded/best-effort (a stuck stop or a
+  failed start neither stalls the loop nor blocks the others), and the HW watchdog is fed
+  per op so a batch of changes can't starve the chip.
 
-  In-place image *updates* (a tracked payload whose installed image changed) are not yet
-  re-applied here — the running container keeps the old image until the WatchdogService
-  restarts it or the node reboots. Tracked as a follow-up; this closes only the
-  install/remove gap (#5).
+  In-place image *updates* (a tracked payload whose installed image id changed because a
+  reconcile fetched a new CRC) are hot-swapped in place: the stale container is stopped, the
+  new image started + re-tracked with a fresh watchdog budget, then the superseded image is
+  uninstalled to reclaim flash — no reboot, no leak. Closes the install/remove gap (#5) and
+  the in-place-update follow-up.
 */
 reconcile-managed_ wd/WatchdogServiceProvider managed/Map inventory/Inventory -> none:
   // Deliberately not wrapped in with-timeout: there is no unbounded blocking call here
@@ -371,6 +374,33 @@ reconcile-managed_ wd/WatchdogServiceProvider managed/Map inventory/Inventory ->
       print "supervisor: hot-started $a.name ($a.id, $a.lifecycle, gid=$container.gid)"
       managed[a.name] = container
       wd.track a.name container.gid
+  // In-place image updates: a tracked payload whose installed image id changed. Stop the
+  // stale container, start the new image (re-track with a fresh budget — a deliberate swap
+  // is not a fault, so it must not consume the restart cap), then uninstall the old image to
+  // reclaim flash. Each op feeds the watchdog. Order is stop → start → uninstall: the old
+  // image can only be uninstalled once its container is stopped, and it is reclaimed only
+  // after the new one is confirmed running so a failed start never strands the payload
+  // imageless (the next window re-detects the unchanged running id and retries).
+  running-ids := {:}
+  managed.do: | name/string c/containers.Container | running-ids[name] = c.id
+  (inventory.managed-to-update running-ids).do: | a/InstalledApp |
+    esp32.watchdog-reset
+    old/containers.Container? := managed.get a.name
+    old-id/uuid.Uuid? := old ? old.id : null
+    fresh/containers.Container? := null
+    e := catch --trace:
+      if old: with-timeout STOP-CAP: old.stop
+      fresh = containers.start a.id
+    if e or fresh == null:
+      print "supervisor: could not hot-swap $a.name ($old-id -> $a.id): $e"
+    else:
+      print "supervisor: hot-swapped $a.name ($old-id -> $a.id, gid=$fresh.gid)"
+      managed[a.name] = fresh
+      wd.track a.name fresh.gid
+      // Reclaim the superseded image, best-effort. Never the new id (old-id != a.id holds
+      // by construction — managed-to-update only returns changed ids — but guard anyway).
+      if old-id and old-id != a.id:
+        catch --trace: containers.uninstall old-id
 
 /**
 Restarts every managed payload whose checkin is overdue: stop the old container, start
