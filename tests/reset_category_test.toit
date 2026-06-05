@@ -1,8 +1,12 @@
 import expect show *
 import esp32
-import nodus.reset_category show reset-category
+import nodus.reset_category show reset-category reset-for-report
 
 main:
+  test-reset-category
+  test-reset-for-report
+
+test-reset-category:
   // Each esp32 RESET-* code maps onto the canonical neutral vocabulary.
   expect-equals "power-on"   (reset-category esp32.RESET-POWER-ON)
   expect-equals "deep-sleep" (reset-category esp32.RESET-DEEPSLEEP)
@@ -29,3 +33,16 @@ main:
   expect-equals "unknown"    (reset-category esp32.RESET-JTAG)
   expect-equals "unknown"    (reset-category esp32.RESET-EFUSE)
   expect-equals "unknown"    (reset-category -1)
+
+test-reset-for-report:
+  // No marker → the plain platform mapping, regardless of the code.
+  expect-equals "deep-sleep" (reset-for-report esp32.RESET-DEEPSLEEP --reboot-commanded=false)
+  expect-equals "power-on"   (reset-for-report esp32.RESET-POWER-ON --reboot-commanded=false)
+  expect-equals "watchdog"   (reset-for-report esp32.RESET-TASK-WATCHDOG --reboot-commanded=false)
+
+  // Marker set → "software", overriding the deep-sleep the commanded reboot actually woke
+  // as. The raw reset_code (carried separately) still says deep-sleep — they disagree by
+  // design (category = node attribution, code = mechanism).
+  expect-equals "software"   (reset-for-report esp32.RESET-DEEPSLEEP --reboot-commanded=true)
+  // The override is unconditional on the marker, never gated on the code.
+  expect-equals "software"   (reset-for-report esp32.RESET-POWER-ON --reboot-commanded=true)

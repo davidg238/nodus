@@ -11,7 +11,7 @@ import .inventory show Inventory InstalledApp
 import .node_command show NodeCommand apply-to-goal
 import .node_id show mac-to-id
 import .report show build-report
-import .reset_category show reset-category
+import .reset_category show reset-for-report
 import .image_writer show ImageStreamWriter
 import .flash_image show ContainerImageInstaller
 import .transport show WifiTransport GatewayClient
@@ -36,9 +36,9 @@ MAX-AWAKE ::= Duration --s=20
 A commanded `reboot` powers down for this brief interval and wakes via a full reboot.
   The SDK exposes no plain software-reset primitive (only deep-sleep / firmware
   upgrade-rollback / the watchdog), so a `reboot` uses a short deep-sleep — long enough to
-  flush the final serial line. NB: this surfaces next boot as reset-reason DEEPSLEEP; a
-  commanded reboot ideally reports reset category "software" (see #4 / issue #6 — a
-  node-side attribution follow-up, pending a porta-confirmed approach).
+  flush the final serial line. This surfaces next boot as reset-reason DEEPSLEEP, so the
+  node attributes the wake reset category "software" out-of-band via the one-shot
+  $REBOOT-COMMANDED-KEY marker (it knows it commanded the reboot) — see poll-and-reconcile.
 */
 REBOOT-DELAY ::= Duration --ms=250
 
@@ -76,6 +76,11 @@ CONSOLE-KEY ::= "console_forward"
 POWER-MODE-KEY ::= "power_mode"
 POWER-MODE-DEEP-SLEEP ::= "deep-sleep"
 POWER-MODE-ALWAYS-ON ::= "always-on"
+// One-shot marker for a gateway-commanded reboot. Written before the reboot deep-sleep,
+// read+cleared on the next report so that wake is attributed reset="software" (see
+// poll-and-reconcile). The SDK has no SW-reset primitive, so the marker is how the node
+// distinguishes a commanded reboot from a duty-cycle deep-sleep wake.
+REBOOT-COMMANDED-KEY ::= "reboot_commanded"
 
 /**
 One supervisor wake: identify, poll the gateway if due (drain commands → apply →
@@ -231,13 +236,28 @@ poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string poll-inte
 
     // Report observed state before sleeping (audit + convergence).
     reset-code := esp32.reset-reason
-    body := build-report inventory --config=(load-config bucket) --uptime-us=clock-us --wakes=store.wakes --reset=(reset-category reset-code) --reset-code=reset-code
+    // A gateway-commanded reboot deep-sleeps to reboot (the SDK has no SW-reset primitive),
+    // so it wakes as reset-reason DEEPSLEEP — indistinguishable from a duty-cycle wake. The
+    // one-shot marker written before that deep-sleep lets the node attribute this first wake
+    // as "software" (its own platform state mapped onto porta §3.1's neutral vocab; the raw
+    // reset_code stays 8/deep-sleep, so reset and reset_code deliberately disagree).
+    reboot-attributed := bucket.get REBOOT-COMMANDED-KEY --if-absent=: false
+    reset := reset-for-report reset-code --reboot-commanded=reboot-attributed
+    body := build-report inventory --config=(load-config bucket) --uptime-us=clock-us --wakes=store.wakes --reset=reset --reset-code=reset-code
     client.put "report?id=$id" body
     print "supervisor: reported $(inventory.apps.size) app(s)"
+    // Clear the one-shot marker only after the report carrying "software" has landed, so a
+    // failed PUT retries the attribution next wake rather than silently downgrading to
+    // deep-sleep. Cleared here (not at the write site) keeps it a true once-only report.
+    if reboot-attributed: bucket.remove REBOOT-COMMANDED-KEY
     if reboot-requested:
       // End of poll: the batch drained and the report landed, so reboot now. deep-sleep is
       // terminal (the chip power-cycles and re-enters main), so the finally below does not
-      // run — the power-down releases the link.
+      // run — the power-down releases the link. Persist the one-shot marker BEFORE the
+      // deep-sleep so the next wake attributes itself "software". NB: the command was marked
+      // delivered on fetch, so if the PUT above threw we never reach here and the reboot is
+      // silently lost (no redelivery) — consistent with the no-ACK best-effort command model.
+      bucket[REBOOT-COMMANDED-KEY] = true
       print "supervisor: rebooting (commanded by gateway)"
       esp32.deep-sleep REBOOT-DELAY
     return poll-interval-s
