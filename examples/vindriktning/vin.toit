@@ -11,6 +11,7 @@ import gpio
 import .vindriktning show Vindriktning
 import .olympic show olympic-mean
 import .window show Window
+import log
 import nodus.telemetry_service show TelemetryServiceClient
 import nodus.watchdog_service show WatchdogServiceClient
 
@@ -50,5 +51,5 @@ main:
     snapshot := window.values
     if snapshot.size >= 3:    // olympic-mean requires >= 3 samples
       pm25 := olympic-mean snapshot
-      tel.log "vin: pm25=$pm25 (olympic of $(snapshot.size))"
+      log.info "vin: pm25=$pm25 (olympic of $(snapshot.size))"
       tel.report "pm25" pm25
