@@ -1,7 +1,8 @@
 // device/telemetry_codec_test.toit
 import expect show *
 import encoding.json
-import nodus.telemetry_codec show build-data-body
+import nodus.telemetry_codec show build-data-body wire-entries
+import log.level show INFO-LEVEL WARN-LEVEL FATAL-LEVEL
 
 main:
   entries := [
@@ -39,4 +40,30 @@ main:
   expect (tlines[4]["value"] is string)
   expect (tlines[2]["value"] is float)               // whole-number float stays float
   expect-equals 13.0 tlines[2]["value"]
+  // wire-entries: each ring's native entries map to the legacy wire kinds.
+  print-in := [{"ts": 5, "text": "hello"}, {"ts": 0, "text": "print: dropped 2", "dropped": 2}]
+  log-in := [
+    {"ts": 6, "level": INFO-LEVEL, "message": "info-line", "tags": null},
+    {"ts": 7, "level": FATAL-LEVEL, "message": "BASE64", "panic": true},
+    {"ts": 0, "level": WARN-LEVEL, "message": "log: dropped 1", "dropped": 1},
+  ]
+  metric-in := [{"ts": 8, "name": "pm25", "value": 13.0}, {"ts": 0, "dropped": 3}]
+
+  w := wire-entries --print=print-in --log=log-in --metric=metric-in
+  expect-equals 7 w.size
+  expect-equals "log" w[0]["kind"]
+  expect-equals "hello" w[0]["text"]
+  expect-equals "log" w[1]["kind"]
+  expect (w[1]["text"].contains "dropped 2")
+  expect-equals "log" w[2]["kind"]
+  expect-equals "INFO: info-line" w[2]["text"]
+  expect-equals "panic" w[3]["kind"]
+  expect-equals "BASE64" w[3]["text"]
+  expect-equals "log" w[4]["kind"]
+  expect (w[4]["text"].contains "dropped 1")
+  expect-equals "metric" w[5]["kind"]
+  expect-equals "pm25" w[5]["name"]
+  expect-equals 13.0 w[5]["value"]
+  expect-equals "log" w[6]["kind"]
+  expect (w[6]["text"].contains "dropped 3")
   print "telemetry codec OK"
