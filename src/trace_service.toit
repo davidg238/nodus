@@ -1,17 +1,19 @@
 // src/trace_service.toit — forwards uncaught payload exceptions ("panics") as
-// telemetry. Registered in the supervisor's remoting process; the Toit system
-// routes every process's trace here. Per porta's PANIC-REPORTING.md: emit one
-// {"kind":"panic","text":<base64 raw trace bytes>} entry and return the message
-// so the system's built-in handler still prints the trace to serial.
+// protected FATAL log records. Registered in the supervisor's remoting process;
+// the Toit system routes every process's trace here. The drain emits
+// {"kind":"panic","text":<base64 raw trace>} (see telemetry_codec.wire-entries)
+// and handle-trace returns the message so the system's built-in handler still
+// prints the trace to serial.
 import system.services
 import system.api.trace show TraceService
 import encoding.base64
-import .telemetry_buffer show TelemetryBuffer
+import log.level show FATAL-LEVEL
+import .log_ring show LogRing
 
 class TraceServiceProvider extends services.ServiceProvider
     implements TraceService services.ServiceHandler:
-  buffer_/TelemetryBuffer
-  constructor .buffer_:
+  logs_/LogRing
+  constructor .logs_:
     super "porta/trace" --major=0 --minor=2
     provides TraceService.SELECTOR --handler=this
 
@@ -19,11 +21,10 @@ class TraceServiceProvider extends services.ServiceProvider
     if index == TraceService.HANDLE-TRACE-INDEX: return handle-trace arguments
     unreachable
 
-  /** Buffers the trace as a panic entry, then returns $message (never null) so the
-      system still prints it to serial; returning null would suppress that. The
-      nullable return type matches the $TraceService interface. Forwarding failures
+  /** Buffers the trace as a protected FATAL panic entry, then returns $message
+      (never null) so the system still prints it to serial. Forwarding failures
       are traced but never propagate. */
   handle-trace message/ByteArray -> ByteArray?:
     catch --trace:
-      buffer_.add {"kind": "panic", "text": base64.encode message}
+      logs_.add {"ts": Time.now.ns-since-epoch, "level": FATAL-LEVEL, "message": base64.encode message, "panic": true}
     return message

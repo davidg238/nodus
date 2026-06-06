@@ -1,21 +1,25 @@
-// device/telemetry_service.toit — the device-wide telemetry API. Payload apps open
-// a TelemetryServiceClient and call `log`/`report`; the provider (spawned by the
-// supervisor) buffers entries, and the supervisor `drain`s them once per wake.
+// device/telemetry_service.toit — the device-wide telemetry API + the drain hub.
+// Payload apps open a TelemetryServiceClient and call `report` for metrics; the
+// provider (spawned by the supervisor) buffers them in the metric ring. The same
+// provider owns the print + log rings (fed by the Print/Log capture providers)
+// and `drain` returns a single flat, wire-mapped list of all three streams.
 import system.services
 import .telemetry_buffer show TelemetryBuffer
+import .print_ring show PrintRing
+import .log_ring show LogRing
+import .telemetry_codec show wire-entries
 
 interface TelemetryService:
   static SELECTOR ::= services.ServiceSelector
       --uuid="7c3a1e90-2b4d-4f8a-9c6e-5a1b2c3d4e5f"
       --major=1
       --minor=0
-  log message/string -> none
-  static LOG-INDEX ::= 0
 
   /** Reports a scalar metric $value under $name. $value must be an int, float, bool, or string. */
   report name/string value -> none
   static REPORT-INDEX ::= 1
 
+  /** Returns a flat, wire-mapped list of all buffered print/log/metric entries and empties the rings. */
   drain -> List
   static DRAIN-INDEX ::= 2
 
@@ -25,24 +29,29 @@ class TelemetryServiceClient extends services.ServiceClient implements Telemetry
     assert: selector.matches SELECTOR
     super selector
 
-  log message/string -> none: invoke_ TelemetryService.LOG-INDEX message
   report name/string value -> none: invoke_ TelemetryService.REPORT-INDEX [name, value]
   drain -> List: return invoke_ TelemetryService.DRAIN-INDEX null
 
 class TelemetryServiceProvider extends services.ServiceProvider
     implements TelemetryService services.ServiceHandler:
-  buffer_/TelemetryBuffer
-  constructor .buffer_:
+  metric_/TelemetryBuffer
+  prints_/PrintRing
+  logs_/LogRing
+  constructor --metric/TelemetryBuffer --prints/PrintRing --logs/LogRing:
+    metric_ = metric
+    prints_ = prints
+    logs_ = logs
     super "porta/telemetry" --major=1 --minor=0
     provides TelemetryService.SELECTOR --handler=this
 
   handle index/int arguments/any --gid/int --client/int -> any:
-    if index == TelemetryService.LOG-INDEX: return log arguments
     if index == TelemetryService.REPORT-INDEX:
       return report arguments[0] arguments[1]
     if index == TelemetryService.DRAIN-INDEX: return drain
     unreachable
 
-  log message/string -> none: buffer_.add {"kind": "log", "text": message}
-  report name/string value -> none: buffer_.add {"kind": "metric", "name": name, "value": value}
-  drain -> List: return buffer_.drain
+  report name/string value -> none:
+    metric_.add {"ts": Time.now.ns-since-epoch, "name": name, "value": value}
+
+  drain -> List:
+    return wire-entries --print=prints_.drain --log=logs_.drain --metric=metric_.drain

@@ -1,5 +1,6 @@
 // device/supervisor.toit
 import esp32
+import log
 import net
 import uuid
 import encoding.json
@@ -18,6 +19,10 @@ import .flash_image show ContainerImageInstaller
 import .transport show WifiTransport GatewayClient
 import .schedule_store show ScheduleStore clock-us
 import .telemetry_buffer show TelemetryBuffer
+import .print_ring show PrintRing
+import .log_ring show LogRing
+import .print_service show PrintCaptureProvider
+import .log_service show LogCaptureProvider
 import .telemetry_service show TelemetryServiceClient TelemetryServiceProvider
 import .trace_service show TraceServiceProvider
 import .telemetry_codec show build-data-body
@@ -432,12 +437,12 @@ sweep-watchdog wd/WatchdogServiceProvider managed/Map inventory/Inventory -> non
     // A missed checkin whose restart did not complete (image gone, or start threw) must
     // still surface northbound — otherwise the cause is buried in a serial-only trace.
     if not restarted:
-      log-watchdog-event_ "watchdog: $name missed checkin — restart failed (image missing or won't start)"
+      log-watchdog-event_ --level=log.ERROR-LEVEL "watchdog: $name missed checkin — restart failed (image missing or won't start)"
   // A payload that exhausted its cap and is still overdue is abandoned — announce it
   // once so northbound silence reads as "given up", not "healthy & quiet" or "offline".
   (wd.newly-abandoned now).do: | name/string |
     esp32.watchdog-reset    // bound the feed gap if several payloads abandon at once
-    log-watchdog-event_ "watchdog: $name abandoned after $(wd.max-restarts) restarts — no longer restarting"
+    log-watchdog-event_ --level=log.ERROR-LEVEL "watchdog: $name abandoned after $(wd.max-restarts) restarts — no longer restarting"
 
 /** Re-arms GPIO (ext1) wake sources declared by installed apps' triggers. */
 arm-wakeups inventory/Inventory -> none:
@@ -447,44 +452,35 @@ arm-wakeups inventory/Inventory -> none:
     esp32.enable-external-wakeup mask true
     print "supervisor: armed ext1 wake mask=0x$(%x mask)"
 
-/** Spawns the telemetry provider in its own process (services only, no socket). */
+/** Spawns the hub in its own process: the three rings, the Print/Log capture
+    providers, plus the Telemetry (drain hub), Trace, and Control providers. */
 spawn-remoting_ -> none:
   spawn::
     catch --trace:
-      buffer := TelemetryBuffer --cap=128
-      (TelemetryServiceProvider buffer).install
-      (TraceServiceProvider buffer).install
+      metric := TelemetryBuffer --cap=128
+      prints := PrintRing --cap=64
+      logs := LogRing --cap=64
+      (PrintCaptureProvider prints).install
+      (LogCaptureProvider logs).install
+      (TelemetryServiceProvider --metric=metric --prints=prints --logs=logs).install
+      (TraceServiceProvider logs).install
       // ControlService reads the NVS config blob live (its own bucket handle in
       // this spawned process), so a `set` drained later this wake is visible.
       config-bucket := storage.Bucket.open --flash BUCKET-NAME
       control := ControlServiceProvider:: load-config config-bucket
       control.install
-      print "supervisor: telemetry + control providers registered"
+      print "supervisor: print + log + telemetry + trace + control providers registered"
       while true: sleep (Duration --s=3600)  // outlive the wake window; deep-sleep ends it
 
 /**
-Records a supervisor-originated watchdog lifecycle line to serial AND (best-effort) the
-  shared telemetry buffer, so the gateway sees WHY a payload restarted / was abandoned —
-  not just the payload's reboot effect. The supervisor main process has no buffer handle,
-  so it opens a short-lived self-client (the same RPC path $flush-telemetry_ drains). Any
-  RPC failure is traced and never blocks the restart logic.
-
-  Delivery is best-effort, like all telemetry: the entry is a $kind "log" so porta's
-  monitor surfaces it with no porta change, but it ships only under the console-forward
-  gate and is evictable under buffer pressure (only "panic" entries survive eviction).
-  The once-only "abandoned" event is therefore not a delivery guarantee — durable /
-  always-ship delivery of watchdog health events is a follow-up to coordinate with porta
-  (a protected telemetry kind, or a dedicated health channel). See issue #3.
+Records a supervisor-originated watchdog lifecycle line at the given $level via
+  the standard `log` package, which the hub's LogCaptureProvider captures into the
+  LogRing (and tees to serial). Delivery northbound is best-effort under the
+  forwarding gate, like all telemetry; the once-only "abandoned" event is not a
+  delivery guarantee — durable health-event delivery is a follow-up (issue #3).
 */
-log-watchdog-event_ text/string -> none:
-  print "supervisor: $text"
-  catch --trace:
-    tclient := TelemetryServiceClient
-    tclient.open
-    try:
-      tclient.log text
-    finally:
-      tclient.close
+log-watchdog-event_ text/string --level/int=log.WARN-LEVEL -> none:
+  log.log level text
 
 /**
 Drains the telemetry buffer (a client call to the spawned provider) and, if any
