@@ -104,7 +104,7 @@ main:
     esp32.deep-sleep (Duration --s=poll-interval-s)
     return
 
-  store := ScheduleStore
+  store := ScheduleStore (storage.Bucket.open --ram "porta/schedule")
   now := clock-us
 
   // Bring up the telemetry provider before any payload app can emit.
