@@ -26,10 +26,11 @@ bash host/build-envelope.sh
 
 > ⚠ **Delete stale artifacts first** — the script reuses an existing envelope:
 > ```bash
-> rm -f firmware-esp32.envelope supervisor.* && bash host/build-envelope.sh
+> rm -rf build && bash host/build-envelope.sh
 > ```
 
-The envelope is SDK-matched to [`host/SDK_VERSION`](../host/SDK_VERSION). It is the firmware
+The envelope (and the supervisor snapshot/image) are written to the gitignored `build/`
+directory. It is SDK-matched to [`host/SDK_VERSION`](../host/SDK_VERSION). It is the firmware
 only; the address comes at flash time.
 
 ## Flash + provision: `nodus flash`

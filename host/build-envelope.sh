@@ -17,7 +17,7 @@
 #
 # then flash:
 #
-#   toit tool firmware -e firmware-esp32.envelope flash \
+#   toit tool firmware -e build/firmware-esp32.envelope flash \
 #     --config device.json --port /dev/ttyUSB0
 #
 # (A plain `jag flash … --wifi-ssid … --wifi-password …` brings up WiFi but leaves
@@ -31,11 +31,14 @@
 set -euo pipefail
 
 SDK_VERSION="v2.0.0-alpha.192"
-ENV="firmware-esp32.envelope"
+# All build artifacts go under build/ (gitignored) to keep the repo root clean.
+BUILD_DIR="build"
+ENV="$BUILD_DIR/firmware-esp32.envelope"
 
 # Run from the nodus package root (parent of host/), regardless of invocation dir
 # or whether nodus is a subdir of a monorepo or its own repo.
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+mkdir -p "$BUILD_DIR"
 
 # 1. Prebuilt, SDK-matched envelope (downloaded once; reused if present).
 if [ ! -f "$ENV" ]; then
@@ -46,16 +49,16 @@ if [ ! -f "$ENV" ]; then
 fi
 
 # 2. Supervisor → 32-bit binary image (classic ESP32 is 32-bit). Keep the
-#    snapshot for crash decoding (`toit decode -s supervisor.snapshot <blob>`).
-toit compile -s -o supervisor.snapshot src/supervisor.toit
-toit tool snapshot-to-image -m32 --format=binary -o supervisor.image supervisor.snapshot
+#    snapshot for crash decoding (`toit decode -s build/supervisor.snapshot <blob>`).
+toit compile -s -o "$BUILD_DIR/supervisor.snapshot" src/supervisor.toit
+toit tool snapshot-to-image -m32 --format=binary -o "$BUILD_DIR/supervisor.image" "$BUILD_DIR/supervisor.snapshot"
 
 # 3. Install the supervisor as a boot container (default trigger=boot).
-toit tool firmware -e "$ENV" container install supervisor supervisor.image
+toit tool firmware -e "$ENV" container install supervisor "$BUILD_DIR/supervisor.image"
 
 # 4. Show contents (expect 'supervisor' present, no 'jaguar').
 toit tool firmware -e "$ENV" show
 
 echo
-echo "Built $ENV. Provision the gateway address + WiFi at flash time via --config"
+echo "Built $ENV (under $BUILD_DIR/). Provision the gateway address + WiFi at flash time via --config"
 echo "(jag flash drops baked properties). See the header of this script for device.json."

@@ -5,7 +5,9 @@ nodes. It talks to a **porta gateway** over its HTTP API; the gateway in turn re
 nodes over UDP/TFTP. (Neutral fleet operations — listing nodes, rebooting, container
 install/uninstall, `set-power-mode`, etc. — live on the **`porta`** binary, not here.)
 
-The binary is built from `tool/` (`cd tool && go build ./cmd/nodus`).
+The binary is built from `tool/` (`cd tool && go build ./cmd/nodus`). To put it on your
+`PATH` for everyday use, install it once: `cd tool && go install ./cmd/nodus` (lands in
+`$(go env GOPATH)/bin`). Then run e.g. `PORTA_SERVER=http://<gw>:6970 nodus run …`.
 
 ## Global flag & environment
 

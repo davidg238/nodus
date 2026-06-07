@@ -33,10 +33,13 @@ delivery blob header. `nodus` conforms to it; it does not define it.
 ## Build & test (run from the package root)
 
 - One host suite: `toit tests/<name>_test.toit`
-- An example image (snapshot → relocated ESP32 image):
-  `toit compile -s -o X.snapshot examples/<name>/<file>.toit && \
-   toit tool snapshot-to-image -m32 --format=binary -o X.bin X.snapshot`
-- Supervisor firmware envelope: `bash host/build-envelope.sh`
+- An example image (snapshot → relocated ESP32 image; write artifacts under `build/`):
+  `toit compile -s -o build/X.snapshot examples/<name>/<file>.toit && \
+   toit tool snapshot-to-image -m32 --format=binary -o build/X.bin build/X.snapshot`
+- Supervisor firmware envelope: `bash host/build-envelope.sh` (outputs to `build/`)
+
+Build artifacts (`*.snapshot`, `*.bin`, `*.image`, the envelope) belong in the gitignored
+`build/` directory, not the repo root.
 
 SDK is pinned at `v2.0.0-alpha.192` (see `host/SDK_VERSION`); payload images and device
 firmware must be built with the *same* SDK (the image is relocated per chip and must match
