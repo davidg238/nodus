@@ -76,6 +76,7 @@ watch-for-close pin/gpio.Pin ram/storage.Bucket -> none:
     sleep --ms=BOUNCE-MS
     if (read-state pin) == STATE-CLOSED:
       log.info "door: close within observe window"
+      // pending was already flushed + cleared by the OPEN apply-decision above, so it is null here.
       d := decide-push --state=STATE-CLOSED --pending=null --keep-alive=true --now=Time.now.ns-since-epoch --battery=read-battery
       apply-decision d ram
       return
