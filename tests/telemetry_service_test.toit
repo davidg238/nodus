@@ -22,12 +22,13 @@ main:
   provider.report "pm" 13.0          // float metric
   provider.report "n" 7              // int metric
   out := provider.drain
-  // Order: prints, then logs, then metrics (per wire-entries).
+  // Order: prints, then logs, then metrics (per wire-entries), now enriched.
   expect-equals 4 out.size
-  expect-equals "log" out[0]["kind"]
+  expect-equals "print" out[0]["kind"]
   expect-equals "captured-print" out[0]["text"]
   expect-equals "log" out[1]["kind"]
-  expect-equals "ERROR: captured-error" out[1]["text"]
+  expect-equals "error" out[1]["level"]            // level 4 → "error"
+  expect-equals "captured-error" out[1]["text"]
   expect-equals "metric" out[2]["kind"]
   expect-equals 13.0 out[2]["value"]
   expect (out[2]["value"] is float)
