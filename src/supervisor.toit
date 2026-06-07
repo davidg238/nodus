@@ -3,6 +3,7 @@ import esp32
 import gpio
 import log
 import net
+import ntp
 import uuid
 import encoding.json
 import system.firmware
@@ -33,6 +34,7 @@ import .control_service show ControlServiceProvider
 import .watchdog_service show WatchdogServiceProvider
 import .gateway_config show GatewayConfig resolve-gateway-config KEY-GROUP
 import .wake_arm show WakeArm resolve-wake-arm
+import .clock_sync show needs-sync
 
 /** Fallback poll cadence (seconds) before the node has been told otherwise. */
 DEFAULT-POLL-S ::= 30
@@ -89,6 +91,13 @@ POWER-MODE-ALWAYS-ON ::= "always-on"
 // poll-and-reconcile). The SDK has no SW-reset primitive, so the marker is how the node
 // distinguishes a commanded reboot from a duty-cycle deep-sleep wake.
 REBOOT-COMMANDED-KEY ::= "reboot_commanded"
+
+// Clock sync: a RAM bucket (survives deep-sleep, not power loss — fine, since a power loss
+// resets the RTC to 1970 which forces a resync anyway) holds the last successful NTP sync so
+// most wakes skip the round-trip. A jump beyond CLOCK-JUMP-WARN-S is logged at WARN.
+CLOCK-BUCKET ::= "porta/clock"
+CLOCK-LAST-SYNC-KEY ::= "last_sync_s"
+CLOCK-JUMP-WARN-S ::= 60
 
 /**
 One supervisor wake: identify, poll the gateway if due (drain commands → apply →
@@ -196,6 +205,9 @@ poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string poll-inte
   print "supervisor: polling $gw.host:$gw.port as id=$id"
   client/GatewayClient := (WifiTransport --host=gw.host --port=gw.port).connect
   try:
+    // Link is up: keep the real-time clock credible BEFORE starting payloads, so a deferred
+    // door close can stamp its true absolute event time. Cheap (skipped on most wakes).
+    sync-clock_
     goal-map := inventory.to-goal-map
     reboot-requested := false
     // Drain: each "commands" RRQ returns the oldest undelivered command, or a
@@ -279,6 +291,28 @@ poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string poll-inte
     return poll-interval-s
   finally:
     client.close
+
+/**
+Keeps the ESP32 real-time clock credible via NTP so absolute event timestamps mean something
+  (the RTC starts at the 1970 epoch on a cold boot and drifts; see clock_sync). Called from the
+  poll path with the link already up. Syncs only when $needs-sync says so — not credible
+  (cold-boot) or older than the daily resync window — so most deep-sleep wakes pay no radio
+  cost. The applied adjustment is logged (WARN when it is a real jump, INFO for routine drift).
+  Best-effort: a failed NTP round-trip just leaves the clock as-is and the node carries on.
+*/
+sync-clock_ -> none:
+  ram := storage.Bucket.open --ram CLOCK-BUCKET
+  last/int? := ram.get CLOCK-LAST-SYNC-KEY --if-absent=: null
+  if not (needs-sync Time.now.s-since-epoch last): return
+  result := ntp.synchronize
+  if result == null:
+    log.warn "clock: ntp sync failed; clock left as-is"
+    return
+  esp32.adjust-real-time-clock result.adjustment
+  ram[CLOCK-LAST-SYNC-KEY] = Time.now.s-since-epoch
+  jump := result.adjustment.in-s
+  if jump.abs >= CLOCK-JUMP-WARN-S: log.warn "clock: ntp jump $(jump)s -> $Time.now"
+  else: log.info "clock: ntp synced ($(jump)s) -> $Time.now"
 
 /**
 Starts every installed app (deep-sleep cleared running state each wake) and returns

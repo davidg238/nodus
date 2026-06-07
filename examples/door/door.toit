@@ -30,7 +30,7 @@ main:
   // A door-edge-only wake (ext1) is the only case where the radio is NOT already coming up.
   edge-wake := esp32.wakeup-cause == esp32.WAKEUP-EXT1
 
-  decision := decide-push --state=state --pending=pending --keep-alive=(not edge-wake) --now=Time.now.ns-since-epoch --battery=read-battery
+  decision := decide-push --state=state --pending=pending --keep-alive=(not edge-wake) --now=Time.now.s-since-epoch --battery=read-battery
   apply-decision decision ram
 
   // Spec §3 step 1: on an OPEN, stay awake briefly watching for a quick close (radio is/will
@@ -64,7 +64,7 @@ apply-decision decision/PushDecision ram/storage.Bucket -> none:
   tel := TelemetryServiceClient
   tel.open
   try:
-    decision.rows.do: | r/Map | tel.report r["name"] r["value"] --timestamp=r["ts"]
+    decision.rows.do: | r/Map | tel.report r["name"] r["value"] --timestamp=(r.get "ts")
     log.info "door: reported $(decision.rows.size) row(s)"
   finally:
     tel.close
@@ -77,7 +77,7 @@ watch-for-close pin/gpio.Pin ram/storage.Bucket -> none:
     if (read-state pin) == STATE-CLOSED:
       log.info "door: close within observe window"
       // pending was already flushed + cleared by the OPEN apply-decision above, so it is null here.
-      d := decide-push --state=STATE-CLOSED --pending=null --keep-alive=true --now=Time.now.ns-since-epoch --battery=read-battery
+      d := decide-push --state=STATE-CLOSED --pending=null --keep-alive=true --now=Time.now.s-since-epoch --battery=read-battery
       apply-decision d ram
       return
 

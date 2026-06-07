@@ -11,12 +11,12 @@ main:
   expect-equals STATE-CLOSED (level-to-state 1 --reed-no=false)
   // --- decide-push: the wake push-decision state machine (spec §3). ---
 
-  // OPEN edge wake, no pending close -> push open now, no queue.
+  // OPEN edge wake, no pending close -> push open now (live, no ts → gateway stamps), no queue.
   o := decide-push --state=STATE-OPEN --pending=null --keep-alive=false --now=100
   expect-equals 1 o.rows.size
   expect-equals "door" o.rows[0]["name"]
   expect-equals 1 o.rows[0]["value"]
-  expect-equals 100 o.rows[0]["ts"]
+  expect-not (o.rows[0].contains "ts")         // live row omits ts
   expect-null o.queue
 
   // OPEN edge wake WITH a pending close -> deferred close first (its ts), then open; queue cleared.
@@ -26,7 +26,7 @@ main:
   expect-equals 0 o2.rows[0]["value"]
   expect-equals 50 o2.rows[0]["ts"]            // deferred close keeps its true earlier time
   expect-equals 1 o2.rows[1]["value"]
-  expect-equals 100 o2.rows[1]["ts"]
+  expect-not (o2.rows[1].contains "ts")        // the live open is ingest-stamped
   expect-null o2.queue
 
   // Standalone CLOSE edge wake -> push NOTHING, queue the close (no radio falls out of this).
@@ -39,9 +39,9 @@ main:
   ka := decide-push --state=STATE-CLOSED --pending=pend --keep-alive=true --now=300
   expect-equals 2 ka.rows.size
   expect-equals 0 ka.rows[0]["value"]
-  expect-equals 50 ka.rows[0]["ts"]
+  expect-equals 50 ka.rows[0]["ts"]            // deferred close keeps its true earlier time
   expect-equals 0 ka.rows[1]["value"]
-  expect-equals 300 ka.rows[1]["ts"]
+  expect-not (ka.rows[1].contains "ts")        // the live closed report is ingest-stamped
   expect-null ka.queue
 
   // Battery threads onto the live row and into the queued record.

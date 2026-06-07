@@ -18,7 +18,8 @@ Maps the three rings' native drained entries to the enriched porta wire shapes
   (ratified 2026-06-06): prints become {"kind":"print","text":...}; leveled logs
   become {"kind":"log","level":<lowercase token>,"text":...}; panics become
   {"kind":"panic","text":<base64>}; metrics become {"kind":"metric","name":...,
-  "value":...}. Dropped-count markers from any ring surface as
+  "value":...} with an optional absolute-seconds "ts" (present only for event-timed
+  metrics; live metrics omit it so the gateway ingest-stamps). Dropped-count markers surface as
   {"kind":"log","level":"warn",...} lines. No policy is applied here — the
   supervisor filters the result through forward_policy.should-ship before shipping.
 */
@@ -32,6 +33,13 @@ wire-entries --print/List --log/List --metric/List -> List:
     else if e.get "dropped": out.add {"kind": "log", "level": "warn", "text": e["message"]}
     else: out.add {"kind": "log", "level": (level-token e["level"]), "text": e["message"]}
   metric.do: | e/Map |
-    if e.get "dropped": out.add {"kind": "log", "level": "warn", "text": "telemetry: dropped $e["dropped"]"}
-    else: out.add {"kind": "metric", "name": e["name"], "value": e["value"], "ts": e["ts"]}
+    if e.get "dropped":
+      out.add {"kind": "log", "level": "warn", "text": "telemetry: dropped $e["dropped"]"}
+    else:
+      // A live metric omits ts so the gateway ingest-stamps it (the report instant); an
+      // event-timed metric (e.g. a deferred door close replayed on a later wake) carries its
+      // true absolute ts in seconds, which the gateway records verbatim.
+      m := {"kind": "metric", "name": e["name"], "value": e["value"]}
+      if e.contains "ts": m["ts"] = e["ts"]
+      out.add m
   return out

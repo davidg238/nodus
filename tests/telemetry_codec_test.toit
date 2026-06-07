@@ -49,10 +49,14 @@ main:
     {"ts": 7, "level": FATAL-LEVEL, "message": "BASE64", "panic": true},
     {"ts": 0, "level": WARN-LEVEL, "message": "log: dropped 1", "dropped": 1},
   ]
-  metric-in := [{"ts": 8, "name": "pm25", "value": 13.0}, {"ts": 0, "dropped": 3}]
+  metric-in := [
+    {"ts": 8, "name": "pm25", "value": 13.0},          // event-timed → carries absolute-seconds ts
+    {"name": "live", "value": 1},                       // live → no ts (gateway ingest-stamps)
+    {"dropped": 3},                                      // drop marker (no ts)
+  ]
 
   w := wire-entries --print=print-in --log=log-in --metric=metric-in
-  expect-equals 7 w.size
+  expect-equals 8 w.size
   expect-equals "print" w[0]["kind"]
   expect-equals "hello" w[0]["text"]
   expect-equals "log" w[1]["kind"]                      // print drop → log/warn line
@@ -69,9 +73,12 @@ main:
   expect-equals "metric" w[5]["kind"]
   expect-equals "pm25" w[5]["name"]
   expect-equals 13.0 w[5]["value"]
-  expect-equals 8 w[5]["ts"]                            // metric carries its event ts (additive)
-  expect-equals "log" w[6]["kind"]
-  expect-equals "warn" w[6]["level"]
-  expect (w[6]["text"].contains "dropped 3")
+  expect-equals 8 w[5]["ts"]                            // event-timed metric carries its ts (seconds)
+  expect-equals "metric" w[6]["kind"]
+  expect-equals "live" w[6]["name"]
+  expect-not (w[6].contains "ts")                       // live metric omits ts → gateway stamps
+  expect-equals "log" w[7]["kind"]
+  expect-equals "warn" w[7]["level"]
+  expect (w[7]["text"].contains "dropped 3")
 
   print "telemetry codec OK"

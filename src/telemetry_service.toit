@@ -15,7 +15,14 @@ interface TelemetryService:
       --major=1
       --minor=0
 
-  /** Reports a scalar metric $value under $name at optional event $timestamp (ns since epoch; default now). $value must be an int, float, bool, or string. */
+  /**
+  Reports a scalar metric $value under $name. $value must be an int, float, bool, or string.
+
+  With no $timestamp (the default) the metric is live and carries no time on the wire, so the
+    gateway ingest-stamps it with the report instant. Pass an absolute $timestamp (seconds
+    since epoch) to record a true earlier event time — e.g. a deferred door close replayed on
+    a later wake; that needs a credible real-time clock (the supervisor keeps one via NTP).
+  */
   report name/string value --timestamp/int?=null -> none
   static REPORT-INDEX ::= 1
 
@@ -51,8 +58,9 @@ class TelemetryServiceProvider extends services.ServiceProvider
     unreachable
 
   report name/string value --timestamp/int?=null -> none:
-    ts := timestamp or Time.now.ns-since-epoch
-    metric_.add {"ts": ts, "name": name, "value": value}
+    entry := {"name": name, "value": value}
+    if timestamp != null: entry["ts"] = timestamp   // Absent ⇒ live ⇒ gateway ingest-stamps.
+    metric_.add entry
 
   drain -> List:
     return wire-entries --print=prints_.drain --log=logs_.drain --metric=metric_.drain
