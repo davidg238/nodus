@@ -54,3 +54,29 @@ resolve-log_ spec/any -> Map:
   every := spec.get "every_s"
   if every is int: out["every_s"] = every
   return out
+
+/**
+Decides whether an enriched wire $entry (a Map with "kind" and, for logs, a lowercase
+  "level" token) is eligible to ship under the resolved $policy.
+  - "panic"  → always (must-deliver subset).
+  - "print"  → policy print gate.
+  - "metric" → policy telemetry gate.
+  - "log"    → a FATAL log always ships; otherwise the log gate must be on and the
+               level must meet the policy's min-level. A log line with no parseable
+               level (e.g. a dropped-count marker) ships whenever the log gate is on.
+  Unknown kinds do not ship.
+*/
+should-ship entry/Map policy/Map -> bool:
+  kind := entry.get "kind"
+  if kind == "panic": return true
+  if kind == "print": return policy["print"]["on"]
+  if kind == "metric": return policy["telemetry"]["on"]
+  if kind == "log":
+    token := entry.get "level"
+    lvl/int? := token is string ? (parse-level token) : null
+    if lvl != null and lvl >= FATAL-LEVEL: return true   // FATAL must-deliver.
+    log-pol := policy["log"]
+    if not log-pol["on"]: return false
+    if lvl == null: return true                           // Unleveled line, log on.
+    return lvl >= log-pol["level"]
+  return false

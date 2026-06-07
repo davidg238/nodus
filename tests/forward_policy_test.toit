@@ -1,6 +1,6 @@
 // tests/forward_policy_test.toit — pure forwarding-policy logic.
 import expect show *
-import nodus.forward_policy show level-token parse-level resolve-forward-policy default-forward-policy
+import nodus.forward_policy show level-token parse-level resolve-forward-policy default-forward-policy should-ship
 
 main:
   // level-token: SDK int → lowercase porta vocab token (index == level int).
@@ -53,5 +53,34 @@ main:
   c := resolve-forward-policy {"telemetry": {"on": true, "every_s": 300}}
   expect-equals 300 c["telemetry"]["every_s"]
   expect-not (c["print"].contains "every_s")
+
+  // should-ship: gate enriched wire entries against a policy.
+  pol := resolve-forward-policy {"log": {"on": true, "level": "warn"}, "telemetry": {"on": true}}
+  expect-not (should-ship {"kind": "print", "text": "x"} pol)
+  expect (should-ship {"kind": "metric", "name": "pm", "value": 1} pol)
+  expect (should-ship {"kind": "panic", "text": "b64"} pol)
+  expect (should-ship {"kind": "log", "level": "warn", "text": "w"} pol)
+  expect (should-ship {"kind": "log", "level": "error", "text": "e"} pol)
+  expect-not (should-ship {"kind": "log", "level": "info", "text": "i"} pol)
+
+  // FATAL log ships regardless of the log gate (must-deliver subset).
+  logoff := resolve-forward-policy {"telemetry": {"on": true}}   // log omitted ⇒ off
+  expect-not (should-ship {"kind": "log", "level": "warn", "text": "w"} logoff)
+  expect (should-ship {"kind": "log", "level": "fatal", "text": "boom"} logoff)
+  expect (should-ship {"kind": "panic", "text": "b64"} logoff)
+  expect (should-ship {"kind": "metric", "name": "m", "value": 2} logoff)
+
+  // all-off default: only panic + fatal survive.
+  off := default-forward-policy
+  expect-not (should-ship {"kind": "metric", "name": "m", "value": 1} off)
+  expect-not (should-ship {"kind": "print", "text": "p"} off)
+  expect-not (should-ship {"kind": "log", "level": "error", "text": "e"} off)
+  expect (should-ship {"kind": "log", "level": "fatal", "text": "f"} off)
+  expect (should-ship {"kind": "panic", "text": "b64"} off)
+
+  // a log line missing a parseable level ships when log is on (e.g. dropped markers).
+  ondefault := resolve-forward-policy {"log": {"on": true}}
+  expect (should-ship {"kind": "log", "text": "log: dropped 2"} ondefault)
+  expect-not (should-ship {"kind": "log", "text": "log: dropped 2"} off)
 
   print "forward_policy level helpers OK"
