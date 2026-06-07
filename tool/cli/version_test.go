@@ -65,6 +65,24 @@ func TestDeriveVersion(t *testing.T) {
 	}
 }
 
+func TestResolveVersion(t *testing.T) {
+	// An injected (ldflags) version wins over the commit hash, but build date
+	// still comes from VCS.
+	ver, date := resolveVersion("v0.1.0", "abcdef1234567890", "2026-06-07T15:10:00Z", false, "(devel)")
+	if ver != "v0.1.0" {
+		t.Errorf("version = %q, want injected %q", ver, "v0.1.0")
+	}
+	if date != "2026-06-07T15:10:00Z" {
+		t.Errorf("date = %q, want VCS time", date)
+	}
+
+	// No injected version → falls through to the commit-hash logic.
+	ver, _ = resolveVersion("", "abcdef1234567890", "2026-06-07T15:10:00Z", false, "(devel)")
+	if ver != "abcdef123456" {
+		t.Errorf("version = %q, want commit fallback %q", ver, "abcdef123456")
+	}
+}
+
 func TestFormatVersion(t *testing.T) {
 	out := formatVersion(versionInfo{
 		Version:    "abcdef123456",
