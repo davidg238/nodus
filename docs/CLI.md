@@ -5,9 +5,34 @@ nodes. It talks to a **porta gateway** over its HTTP API; the gateway in turn re
 nodes over UDP/TFTP. (Neutral fleet operations — listing nodes, rebooting, container
 install/uninstall, `set-power-mode`, etc. — live on the **`porta`** binary, not here.)
 
-The binary is built from `tool/` (`cd tool && go build ./cmd/nodus`). To put it on your
-`PATH` for everyday use, install it once: `cd tool && go install ./cmd/nodus` (lands in
-`$(go env GOPATH)/bin`). Then run e.g. `PORTA_SERVER=http://<gw>:6970 nodus run …`.
+The binary is built from `tool/`. For everyday use, install it onto your `PATH` with
+`cd tool && make install` (lands in `$(go env GOPATH)/bin` — make sure that's on your
+`PATH`). Then run e.g. `PORTA_SERVER=http://<gw>:6970 nodus run …`.
+
+> `make install` stamps the version (from `git describe`) into the binary, so
+> [`nodus version`](#nodus-version) reports a real release. A plain
+> `go build ./cmd/nodus` also works — it just falls back to the bare commit hash.
+
+### `nodus version`
+
+Prints the build version, the active Toit SDK (`toit version`), and the build date —
+the `jag version` analog:
+
+```
+$ nodus version
+Version:         v0.1.0
+SDK version:     v2.0.0-alpha.192
+Build date:      2026-06-07T22:18:59Z
+```
+
+The **Version** is `git describe`: on a tagged commit it is the tag (`v0.1.0`); between
+releases it is `v0.1.0-3-g46dd106` (tag + commits-since + short hash), plus `-dirty` for an
+uncommitted tree. **Cutting a release** = tag and (optionally) push:
+
+```bash
+git tag -a v0.1.0 -m "nodus 0.1.0"   # annotated tag on the release commit
+cd tool && make install               # rebuild so `nodus version` shows it
+```
 
 ## Global flag & environment
 

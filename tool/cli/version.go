@@ -9,6 +9,14 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// version is the release string, injected at build time via
+//
+//	-ldflags "-X github.com/davidg238/nodus/tool/cli.version=$(git describe --tags --dirty)"
+//
+// (see tool/Makefile). When empty — a plain `go build`/`go install` with no
+// ldflags — `nodus version` falls back to the commit hash from Go build info.
+var version string
+
 // versionInfo is the data shown by `nodus version` — mirrors `jag version`.
 type versionInfo struct {
 	Version    string // nodus build (git revision, or module version)
@@ -40,6 +48,18 @@ func deriveVersion(revision, vcsTime string, modified bool, mainVersion string) 
 		buildDate = "unknown"
 	}
 	return version, buildDate
+}
+
+// resolveVersion layers an injected (ldflags) release string over the
+// commit-hash fallback: a non-empty injected value (e.g. "v0.1.0" or
+// "v0.1.0-3-g46dd106-dirty" from `git describe`) wins, but the build date
+// always comes from VCS build info.
+func resolveVersion(injected, revision, vcsTime string, modified bool, mainVersion string) (ver, buildDate string) {
+	fallback, date := deriveVersion(revision, vcsTime, modified, mainVersion)
+	if injected != "" {
+		return injected, date
+	}
+	return fallback, date
 }
 
 // formatVersion renders the three fields with jag's column alignment.
@@ -78,8 +98,8 @@ func gatherVersion(r exec.Runner) versionInfo {
 			}
 		}
 	}
-	version, buildDate := deriveVersion(revision, vcsTime, modified, mainVersion)
-	return versionInfo{Version: version, SDKVersion: sdkVersion(r), BuildDate: buildDate}
+	ver, buildDate := resolveVersion(version, revision, vcsTime, modified, mainVersion)
+	return versionInfo{Version: ver, SDKVersion: sdkVersion(r), BuildDate: buildDate}
 }
 
 func newVersionCmd() *cobra.Command {
