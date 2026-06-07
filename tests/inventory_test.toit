@@ -51,6 +51,51 @@ main:
   expect-equals "keep" (r4.to-schedule[0] as InstalledApp).name
   expect-equals "drop" (r4.to-remove[0] as InstalledApp).name
 
+  // managed hot-start/stop deltas (always-on reconcile).
+  t := Triggers --boot
+  loop-a := InstalledApp --name="a" --id=id --size=1 --crc=1 --triggers=t --runlevel=3 --lifecycle="run-loop"
+  loop-b := InstalledApp --name="b" --id=id --size=1 --crc=1 --triggers=t --runlevel=3 --lifecycle="run-loop"
+  once-c := InstalledApp --name="c" --id=id --size=1 --crc=1 --triggers=t --runlevel=3  // run-once (default)
+  managed-inv := Inventory {"a": loop-a, "b": loop-b, "c": once-c}
+
+  // Nothing running yet: both run-loop apps want starting; the run-once app is excluded.
+  start0 := managed-inv.managed-to-start {}
+  expect-equals 2 start0.size
+  start0-names := start0.map: (it as InstalledApp).name
+  expect (start0-names.contains "a")
+  expect (start0-names.contains "b")
+  expect-not (start0-names.contains "c")
+  expect-equals [] (managed-inv.managed-to-stop {})
+
+  // "a" already running: only "b" wants starting; nothing to stop.
+  expect-equals ["b"] ((managed-inv.managed-to-start {"a"}).map: (it as InstalledApp).name)
+  expect-equals [] (managed-inv.managed-to-stop {"a"})
+
+  // Both running: nothing to start. A running name no longer installed must be stopped.
+  expect-equals [] (managed-inv.managed-to-start {"a", "b"})
+  expect-equals ["gone"] (managed-inv.managed-to-stop {"a", "gone"})
+
+  // A still-installed, still-running payload whose image id changed is neither started
+  // nor stopped: those helpers key on name. The image swap is surfaced by managed-to-update,
+  // which keys on the running image id.
+  id-v2 := uuid.Uuid.uuid5 "" "a-v2"
+  updated-a := InstalledApp --name="a" --id=id-v2 --size=2 --crc=2 --triggers=t --runlevel=3 --lifecycle="run-loop"
+  updated-inv := Inventory {"a": updated-a}
+  expect-equals [] (updated-inv.managed-to-start {"a"})
+  expect-equals [] (updated-inv.managed-to-stop {"a"})
+
+  // managed-to-update: running id differs from the installed id → the payload needs an
+  // in-place hot-swap (stop old, uninstall old image, start new).
+  expect-equals ["a"] ((updated-inv.managed-to-update {"a": id}).map: (it as InstalledApp).name)
+  // Same id running → no update (already on the installed image).
+  expect-equals [] (updated-inv.managed-to-update {"a": id-v2})
+  // A payload not currently running (name absent from the running map) is not an update —
+  // that's the managed-to-start case, not a swap of a live container.
+  expect-equals [] (updated-inv.managed-to-update {:})
+  // run-once apps are never managed/hot-swapped, even with a changed id.
+  once-inv := Inventory {"c": (InstalledApp --name="c" --id=id-v2 --size=1 --crc=2 --triggers=t --runlevel=3)}
+  expect-equals [] (once-inv.managed-to-update {"c": id})
+
   // encode/decode round-trip
   tree := inv.encode
   back := Inventory.decode tree

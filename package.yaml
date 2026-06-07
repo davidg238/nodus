@@ -1,11 +1,11 @@
-# nodus — the porta node: on-device loader/supervisor ("the keeper") + node services.
-# The on-device install code (flash-image, container_registry) uses the SDK's
-# system.containers (no package dependency). See docs/specs.
 name: nodus
 description: Porta node — on-device loader/supervisor (the keeper) + node services.
 environment:
   sdk: ^2.0.0-alpha.192
 dependencies:
+  ntp:
+    url: github.com/toitlang/pkg-ntp
+    version: ^1.1.0
   tftp:
     url: github.com/davidg238/tftp
     version: ^2.4.1

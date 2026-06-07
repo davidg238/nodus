@@ -1,0 +1,149 @@
+# `nodus` CLI reference
+
+`nodus` is the development-machine tool for building, deploying, and observing nodus
+nodes. It talks to a **porta gateway** over its HTTP API; the gateway in turn reaches the
+nodes over UDP/TFTP. (Neutral fleet operations — listing nodes, rebooting, container
+install/uninstall, `set-power-mode`, etc. — live on the **`porta`** binary, not here.)
+
+The binary is built from `tool/` (`cd tool && go build ./cmd/nodus`).
+
+## Global flag & environment
+
+| | Value |
+|---|---|
+| `--server <url>` | porta server base URL (persistent — valid on every subcommand). |
+| `$PORTA_SERVER` | Used when `--server` is not given. |
+| default | `http://localhost:6970` |
+
+Resolution order: `--server` → `$PORTA_SERVER` → `http://localhost:6970`.
+
+Duration flags (`--since`) accept a bare integer (seconds) or an integer with a `s`/`m`/`h`/`d`
+suffix, e.g. `30m`, `1h`, `7d`.
+
+## Command tree
+
+```
+nodus                       [--server]
+├── run <app.toit>          -d* --name --lifecycle --trigger --runlevel --power-mode --force -v
+├── monitor                 -d* --since --kind -f/--follow --no-decode
+├── panic
+│   ├── list                -d* --since --limit
+│   └── show                -d* --since --id
+├── flash                   --port --chip --sdk --ssid* --psk* --gateway* --supervisor -v
+└── mcp                     --addr -v
+```
+`*` = required.
+
+---
+
+## `nodus run <app.toit>`
+
+Compile a Toit app, relocate it to an ESP32 image, and deploy it to a node (the `jag run`
+analog) via the porta control plane. Guards the build SDK against the node's reported SDK,
+builds, delivers the image, and enqueues the run command.
+
+| Flag | Type | Default | Req | Meaning |
+|------|------|---------|-----|---------|
+| `-d, --device` | string | — | ✅ | node name or MAC |
+| `--name` | string | source file stem | | container name |
+| `--lifecycle` | string | *(prompted)* | | `run-once` or `run-loop` |
+| `--trigger` | string (repeatable) | *(prompted)* | | `boot`, `gpio-high=<pin>`, `gpio-low=<pin>`, `gpio-touch=<pin>`, `interval=<s>`, `install=<s>` |
+| `--runlevel` | int | `3` | | container start order |
+| `--power-mode` | string | *(unchanged)* | | `deep-sleep` or `always-on` (applied after deploy) |
+| `--force` | bool | `false` | | deploy even if build SDK ≠ node SDK (skips the SDK-mismatch refusal, not the unknown-identity block) |
+| `-v, --verbose` | bool | `false` | | stream every underlying tool call |
+
+```bash
+PORTA_SERVER=http://192.168.0.176:6970 \
+  nodus run examples/hello/hello.toit -d fwkb --lifecycle run-once --trigger boot -v
+```
+
+---
+
+## `nodus monitor`
+
+Print a node's telemetry over the API for a look-back window. With `--follow`, polls every
+2 s and tails new rows. Panics are decoded via `jag decode` unless `--no-decode`.
+
+| Flag | Type | Default | Req | Meaning |
+|------|------|---------|-----|---------|
+| `-d, --device` | string | — | ✅ | node name or MAC |
+| `--since` | duration | `1h` | | look-back window |
+| `--kind` | string | *(all)* | | filter to `log`, `metric`, or `panic` |
+| `-f, --follow` | bool | `false` | | poll and tail new rows (2 s) |
+| `--no-decode` | bool | `false` | | print raw panic blobs instead of decoding |
+
+```bash
+nodus monitor -d vindriktning-01 --since 30m --kind metric --follow
+```
+
+---
+
+## `nodus panic list` / `nodus panic show`
+
+Browse and decode node panics (`kind:"panic"` telemetry rows).
+
+**`panic list`** — recent panics, newest first, as an ID/TIME/SUMMARY table.
+
+| Flag | Type | Default | Req | Meaning |
+|------|------|---------|-----|---------|
+| `-d, --device` | string | — | ✅ | node name or MAC |
+| `--since` | duration | `24h` | | look-back window |
+| `--limit` | int | `20` | | max panics to show |
+
+**`panic show`** — decode and print one panic (default: most recent in the window).
+
+| Flag | Type | Default | Req | Meaning |
+|------|------|---------|-----|---------|
+| `-d, --device` | string | — | ✅ | node name or MAC |
+| `--since` | duration | `24h` | | look-back window |
+| `--id` | int64 | `0` *(most recent)* | | data_log id from `panic list` |
+
+```bash
+nodus panic list -d fwkb --since 7d --limit 50
+nodus panic show -d fwkb --id 142
+```
+
+See [`PANIC-REPORTING.md`](PANIC-REPORTING.md) for how panics travel node → gateway.
+
+---
+
+## `nodus flash`
+
+Flash and provision a **blank ESP32** over serial: installs the supervisor firmware and
+provisions WiFi credentials + the gateway address. Recompiles the supervisor from source
+and fetches an SDK-matched envelope. Preserves existing NVS inventory + power-mode when
+reflashing a provisioned node.
+
+| Flag | Type | Default | Req | Meaning |
+|------|------|---------|-----|---------|
+| `--port` | string | `/dev/ttyUSB0` | | serial port |
+| `--chip` | string | `esp32` | | target chip |
+| `--sdk` | string | local `toit version` | | SDK version |
+| `--ssid` | string | — | ✅ | WiFi SSID |
+| `--psk` | string | — | ✅ | WiFi password |
+| `--gateway` | string | — | ✅ | gateway `host[:port]` (default port 6969) |
+| `--supervisor` | string | `src/supervisor.toit` | | supervisor source to compile |
+| `-v, --verbose` | bool | `false` | | stream every underlying tool call |
+
+```bash
+nodus flash --port /dev/ttyUSB0 --ssid <ssid> --psk <psk> --gateway 192.168.0.176 -v
+```
+
+> Keep real credentials out of version control — see `docs/secrets.md` (gitignored).
+
+---
+
+## `nodus mcp`
+
+Serve the writable MCP control plane (`pod_deploy` + `telemetry_tail`) over Streamable
+HTTP, bound to the Tailscale tailnet. Full reference: [`../tool/README.md`](../tool/README.md).
+
+| Flag | Type | Default | Req | Meaning |
+|------|------|---------|-----|---------|
+| `--addr` | string | `100.64.0.1:7777` | | tailnet listen address `host:port` |
+| `-v, --verbose` | bool | `false` | | stream every underlying tool call |
+
+```bash
+PORTA_SERVER=http://192.168.0.176:6970 nodus mcp --addr $(tailscale ip -4):7777
+```

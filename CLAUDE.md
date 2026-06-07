@@ -20,7 +20,7 @@ delivery blob header. `nodus` conforms to it; it does not define it.
 - `src/` — the node library: L1 supervisor + transport infra and the service modules
   (supervisor, transport, goal_state, inventory, node_command, node_id, report, triggers,
   image_writer, flash_image, schedule_store, config_store, control_service,
-  telemetry_service, telemetry_buffer, telemetry_codec). Modules use internal relative
+  telemetry_service, telemetry_buffer, telemetry_codec, trace_service). Modules use internal relative
   imports (`import .goal_state show ...`).
 - `tests/` — `*_test.toit` host suites; import the library by package name
   (`import nodus.goal_state show ...`).

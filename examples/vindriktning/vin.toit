@@ -3,7 +3,7 @@
 // REPORT-INTERVAL ships the olympic (trimmed) mean and checks in to the supervisor's
 // WatchdogService — but only when a frame has arrived since the last checkin, so the
 // heartbeat reflects real sensor liveness and cannot lie. Telemetry forwarding must be
-// on (`gateway device set-console --on`) for values to ship.
+// on (`porta device set-forward --print off --log off --telemetry on`) for values to ship.
 //
 // Always-on payload: never returns. Install with --lifecycle=run-loop on an always-on
 // node. LED (active-low, LED-PIN): idle off, 40ms ON pulse as each frame arrives.
@@ -11,6 +11,7 @@ import gpio
 import .vindriktning show Vindriktning
 import .olympic show olympic-mean
 import .window show Window
+import log
 import nodus.telemetry_service show TelemetryServiceClient
 import nodus.watchdog_service show WatchdogServiceClient
 
@@ -50,5 +51,5 @@ main:
     snapshot := window.values
     if snapshot.size >= 3:    // olympic-mean requires >= 3 samples
       pm25 := olympic-mean snapshot
-      tel.log "vin: pm25=$pm25 (olympic of $(snapshot.size))"
+      log.info "vin: pm25=$pm25 (olympic of $(snapshot.size))"
       tel.report "pm25" pm25

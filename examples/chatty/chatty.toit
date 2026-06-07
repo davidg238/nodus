@@ -2,6 +2,7 @@
 // M2 up-path end to end. Exercises every scalar value type (bool/string/int/float)
 // plus a log line, so `gateway monitor` shows the full typed surface. Install it via
 // `gateway container install`.
+import log
 import nodus.telemetry_service show TelemetryServiceClient
 
 main:
@@ -10,7 +11,7 @@ main:
   client.report "boot" true          // bool
   client.report "mode" "blink"       // string
   5.repeat: | i |
-    client.log "chatty: tick $i"
+    log.info "chatty: tick $i"
     client.report "counter" i         // int
     client.report "load" (i * 1.5)    // float
     sleep --ms=500
