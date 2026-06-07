@@ -66,3 +66,21 @@ main:
   goal = {:}
   apply-to-goal goal reboot          // reboot is a no-op on the goal plane
   expect goal.is-empty
+
+  // set-forward decodes its nested per-stream policy objects; it is a no-op on the goal plane.
+  fwd := NodeCommand.decode (json.encode {
+    "verb": "set-forward",
+    "print": {"on": false},
+    "log": {"on": true, "level": "warn"},
+    "telemetry": {"on": true},
+  })
+  expect fwd.is-set-forward
+  expect-equals "set-forward" fwd.verb
+  // Nested objects survive decode (values may be maps).
+  expect-equals true (fwd.args["log"]["on"])
+  expect-equals "warn" (fwd.args["log"]["level"])
+  expect-equals true (fwd.args["telemetry"]["on"])
+  expect-not fwd.is-set-poll
+  goal = {:}
+  apply-to-goal goal fwd          // set-forward is a no-op on the goal plane
+  expect goal.is-empty
