@@ -171,3 +171,61 @@ func TestOSPresenterErrorZenity(t *testing.T) {
 		t.Errorf("zenity error argv = %q", got)
 	}
 }
+
+// recPresenter records what runDecode chose to present.
+type recPresenter struct {
+	kind        string // "ok" or "err"
+	title, body string
+}
+
+func (p *recPresenter) Present(title, body string) error {
+	p.kind, p.title, p.body = "ok", title, body
+	return nil
+}
+func (p *recPresenter) PresentError(title, msg string) error {
+	p.kind, p.title, p.body = "err", title, msg
+	return nil
+}
+
+func TestRunDecodeSuccess(t *testing.T) {
+	p := &recPresenter{}
+	err := runDecode(p, localDecoder{ok: true}, "nodus://decode?node=n1&blob=B")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.kind != "ok" || p.title != "panic n1" {
+		t.Errorf("kind=%q title=%q", p.kind, p.title)
+	}
+	if !strings.Contains(p.body, "at main.foo") {
+		t.Errorf("body should be decoded trace, got %q", p.body)
+	}
+}
+
+func TestRunDecodeNoSnapshotFallsBackToBlob(t *testing.T) {
+	p := &recPresenter{}
+	if err := runDecode(p, localDecoder{ok: false}, "nodus://decode?node=n1&blob=BLOB"); err != nil {
+		t.Fatal(err)
+	}
+	if p.kind != "ok" {
+		t.Errorf("decode failure should still Present (not PresentError), got %q", p.kind)
+	}
+	if !strings.Contains(p.body, "jag decode BLOB") {
+		t.Errorf("body should show raw blob fallback, got %q", p.body)
+	}
+}
+
+func TestRunDecodeNoNodeTitle(t *testing.T) {
+	p := &recPresenter{}
+	_ = runDecode(p, localDecoder{ok: true}, "nodus://decode?blob=B")
+	if p.title != "panic" {
+		t.Errorf("title without node = %q, want %q", p.title, "panic")
+	}
+}
+
+func TestRunDecodeBadURL(t *testing.T) {
+	p := &recPresenter{}
+	_ = runDecode(p, localDecoder{ok: true}, "https://nope")
+	if p.kind != "err" {
+		t.Errorf("bad URL should PresentError, got %q", p.kind)
+	}
+}

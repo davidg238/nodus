@@ -137,3 +137,23 @@ func (p *osPresenter) PresentError(title, msg string) error {
 		return p.run("notify-send", title, msg)
 	}
 }
+
+// runDecode parses the URL, decodes via dec, and presents the result. A decode
+// failure (no local snapshot) is presented as the raw-blob fallback, not an
+// error. A bad URL is shown via PresentError. The returned error is only the
+// presenter's own failure, so the caller does not double-report.
+func runDecode(p decodePresenter, dec panicDecoder, rawurl string) error {
+	node, blob, err := parseDecodeURL(rawurl)
+	if err != nil {
+		return p.PresentError("decode", err.Error())
+	}
+	title := "panic"
+	if node != "" {
+		title = "panic " + node
+	}
+	trace, derr := dec.Decode(blob)
+	if derr != nil {
+		return p.Present(title, fallbackBody(blob))
+	}
+	return p.Present(title, trace)
+}
