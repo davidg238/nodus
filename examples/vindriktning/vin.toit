@@ -3,7 +3,7 @@
 // REPORT-INTERVAL ships the olympic (trimmed) mean and checks in to the supervisor's
 // WatchdogService — but only when a frame has arrived since the last checkin, so the
 // heartbeat reflects real sensor liveness and cannot lie. Telemetry forwarding must be
-// on (`gateway device set-console --on`) for values to ship.
+// on (`porta device set-forward --telemetry on`) for values to ship.
 //
 // Always-on payload: never returns. Install with --lifecycle=run-loop on an always-on
 // node. LED (active-low, LED-PIN): idle off, 40ms ON pulse as each frame arrives.
