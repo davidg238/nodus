@@ -3,6 +3,7 @@ package cli
 
 import (
 	"fmt"
+	"io"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -78,4 +79,61 @@ func decodeTempPath(tmpDir, label string) string {
 // plus the where-to-decode hint, mirroring renderPanic's fallback.
 func fallbackBody(blob string) string {
 	return fmt.Sprintf("(no local snapshot — decode where the image was built)\njag decode %s", blob)
+}
+
+// decodePresenter shows a decoded trace (or an error) to the operator. The seam
+// lets runDecode be tested without a real GUI.
+type decodePresenter interface {
+	Present(title, body string) error
+	PresentError(title, msg string) error
+}
+
+// runFn wraps a command execution (exec.Runner.Run, output discarded).
+type runFn func(name string, args ...string) error
+
+// writeFn writes a file (os.WriteFile in production).
+type writeFn func(path string, data []byte) error
+
+// osPresenter renders to whichever channel chooseChannel selects. The GUI
+// channels write the body to a temp file first because the exec.Runner seam has
+// no stdin.
+type osPresenter struct {
+	out       io.Writer
+	isTTY     bool
+	hasZenity bool
+	tmpDir    string
+	run       runFn
+	writeFile writeFn
+}
+
+func (p *osPresenter) Present(title, body string) error {
+	switch chooseChannel(p.isTTY, p.hasZenity) {
+	case channelStdout:
+		fmt.Fprintln(p.out, body)
+		return nil
+	case channelZenity:
+		path := decodeTempPath(p.tmpDir, title)
+		if err := p.writeFile(path, []byte(body)); err != nil {
+			return err
+		}
+		return p.run("zenity", "--text-info", "--filename", path, "--title", title)
+	default: // channelNotify
+		path := decodeTempPath(p.tmpDir, title)
+		if err := p.writeFile(path, []byte(body)); err != nil {
+			return err
+		}
+		return p.run("notify-send", title, "trace written to "+path)
+	}
+}
+
+func (p *osPresenter) PresentError(title, msg string) error {
+	switch chooseChannel(p.isTTY, p.hasZenity) {
+	case channelStdout:
+		fmt.Fprintf(p.out, "%s: %s\n", title, msg)
+		return nil
+	case channelZenity:
+		return p.run("zenity", "--error", "--text", msg, "--title", title)
+	default:
+		return p.run("notify-send", title, msg)
+	}
 }

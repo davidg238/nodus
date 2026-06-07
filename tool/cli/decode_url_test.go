@@ -1,9 +1,25 @@
 package cli
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 )
+
+// runErr adapts recordingRunner (from decode_test.go) to the runFn seam.
+func (r *recordingRunner) runErr(name string, args ...string) error {
+	_, err := r.Run(name, args...)
+	return err
+}
+
+// memWriter records files an osPresenter / registerScheme would write.
+type memWriter struct{ files map[string][]byte }
+
+func newMemWriter() *memWriter { return &memWriter{files: map[string][]byte{}} }
+func (m *memWriter) write(path string, data []byte) error {
+	m.files[path] = data
+	return nil
+}
 
 func TestParseDecodeURL(t *testing.T) {
 	node, blob, err := parseDecodeURL("nodus://decode?node=30aea41a6208&blob=WyNV")
@@ -90,5 +106,68 @@ func TestFallbackBody(t *testing.T) {
 	s := fallbackBody("BLOB")
 	if !strings.Contains(s, "no local snapshot") || !strings.Contains(s, "jag decode BLOB") {
 		t.Errorf("fallbackBody = %q", s)
+	}
+}
+
+func TestOSPresenterStdout(t *testing.T) {
+	var out bytes.Buffer
+	rr := &recordingRunner{}
+	p := &osPresenter{out: &out, isTTY: true, hasZenity: true, tmpDir: "/tmp",
+		run: rr.runErr, writeFile: newMemWriter().write}
+	if err := p.Present("panic n1", "TRACE LINE"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "TRACE LINE") {
+		t.Errorf("stdout = %q", out.String())
+	}
+	if len(rr.argv) != 0 {
+		t.Errorf("TTY path must not exec, ran %v", rr.argv)
+	}
+}
+
+func TestOSPresenterZenity(t *testing.T) {
+	mw := newMemWriter()
+	rr := &recordingRunner{}
+	p := &osPresenter{out: &bytes.Buffer{}, isTTY: false, hasZenity: true, tmpDir: "/tmp",
+		run: rr.runErr, writeFile: mw.write}
+	if err := p.Present("panic n1", "TRACE BODY"); err != nil {
+		t.Fatal(err)
+	}
+	tmp := "/tmp/nodus-decode-panic-n1.txt"
+	if string(mw.files[tmp]) != "TRACE BODY" {
+		t.Errorf("temp file = %q", mw.files[tmp])
+	}
+	got := strings.Join(rr.argv, " ")
+	if !strings.Contains(got, "zenity --text-info") || !strings.Contains(got, "--filename "+tmp) {
+		t.Errorf("zenity argv = %q", got)
+	}
+}
+
+func TestOSPresenterNotify(t *testing.T) {
+	mw := newMemWriter()
+	rr := &recordingRunner{}
+	p := &osPresenter{out: &bytes.Buffer{}, isTTY: false, hasZenity: false, tmpDir: "/tmp",
+		run: rr.runErr, writeFile: mw.write}
+	if err := p.Present("panic n1", "BODY"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := mw.files["/tmp/nodus-decode-panic-n1.txt"]; !ok {
+		t.Errorf("notify path should still write the temp file")
+	}
+	if rr.argv[0] != "notify-send" {
+		t.Errorf("expected notify-send, got %v", rr.argv)
+	}
+}
+
+func TestOSPresenterErrorZenity(t *testing.T) {
+	rr := &recordingRunner{}
+	p := &osPresenter{out: &bytes.Buffer{}, isTTY: false, hasZenity: true, tmpDir: "/tmp",
+		run: rr.runErr, writeFile: newMemWriter().write}
+	if err := p.PresentError("decode", "bad URL"); err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(rr.argv, " ")
+	if !strings.Contains(got, "zenity --error") || !strings.Contains(got, "bad URL") {
+		t.Errorf("zenity error argv = %q", got)
 	}
 }
