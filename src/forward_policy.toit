@@ -80,3 +80,14 @@ should-ship entry/Map policy/Map -> bool:
     if lvl == null: return true                           // Unleveled line, log on.
     return lvl >= log-pol["level"]
   return false
+
+/** NVS key (in the supervisor's bucket) holding the resolved forwarding policy. */
+FORWARD-KEY ::= "forward_policy"
+
+/** Loads the resolved policy from $bucket, or the conservative all-off default if none. */
+load-forward-policy bucket/storage.Bucket -> Map:
+  return bucket.get FORWARD-KEY --if-absent=: default-forward-policy
+
+/** Persists the resolved $policy to $bucket. */
+save-forward-policy bucket/storage.Bucket policy/Map -> none:
+  bucket[FORWARD-KEY] = policy

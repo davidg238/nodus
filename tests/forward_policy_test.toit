@@ -1,6 +1,7 @@
 // tests/forward_policy_test.toit — pure forwarding-policy logic.
 import expect show *
-import nodus.forward_policy show level-token parse-level resolve-forward-policy default-forward-policy should-ship
+import system.storage
+import nodus.forward_policy show level-token parse-level resolve-forward-policy default-forward-policy should-ship FORWARD-KEY load-forward-policy save-forward-policy
 
 main:
   // level-token: SDK int → lowercase porta vocab token (index == level int).
@@ -83,4 +84,15 @@ main:
   expect (should-ship {"kind": "log", "text": "log: dropped 2"} ondefault)
   expect-not (should-ship {"kind": "log", "text": "log: dropped 2"} off)
 
-  print "forward_policy level helpers OK"
+  // Persistence round-trip over a RAM bucket (deep-sleep-surviving NVS analogue).
+  bucket := storage.Bucket.open --ram "porta/forward-test"
+  bucket.remove FORWARD-KEY        // clean slate for a repeatable run
+  loaded := load-forward-policy bucket
+  expect-equals false loaded["telemetry"]["on"]
+  save-forward-policy bucket (resolve-forward-policy {"telemetry": {"on": true}})
+  back := load-forward-policy bucket
+  expect-equals true back["telemetry"]["on"]
+  expect-equals false back["print"]["on"]
+  bucket.remove FORWARD-KEY
+
+  print "forward_policy OK"
