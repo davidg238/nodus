@@ -1,0 +1,85 @@
+sdk: ^2.0.0-alpha.170
+prefixes:
+  font_x11_adobe: pkg-font-x11-adobe
+  fw_keyboard: fw_keyboard
+  nodus: ..
+  pixel_display: toit-pixel-display
+packages:
+  ..:
+    path: ../..
+    prefixes:
+      ntp: pkg-ntp
+      tftp: tftp
+  fw_keyboard:
+    url: github.com/davidg238/fw_keyboard
+    name: fw_keyboard
+    version: 2.0.0
+    hash: 928d710be92652bb4e0ca3e1aa12ed20a723c645
+    prefixes:
+      color_tft: toit-color-tft
+      pixel_display: toit-pixel-display
+  pkg-cli:
+    url: github.com/toitlang/pkg-cli
+    name: cli
+    version: 2.6.0
+    hash: ff1d3307badd9877e7513175d923947bf01753af
+    prefixes:
+      desktop: pkg-desktop
+      fs: pkg-fs
+      host: pkg-host
+  pkg-desktop:
+    url: github.com/toitlang/pkg-desktop
+    name: desktop
+    version: 1.1.0
+    hash: d6ad1d5c25e16d0c2910a132acba426251b5d87f
+    prefixes:
+      host: pkg-host
+  pkg-font-x11-adobe:
+    url: github.com/toitlang/pkg-font-x11-adobe
+    name: font_x11_adobe
+    version: 0.1.0
+    hash: f844400722165252148f087cdf189abab0a47f3d
+  pkg-fs:
+    url: github.com/toitlang/pkg-fs
+    name: fs
+    version: 2.3.1
+    hash: 60836d4500317af2093d59d50c117d612c33f1fa
+    prefixes:
+      host: pkg-host
+  pkg-host:
+    url: github.com/toitlang/pkg-host
+    name: host
+    version: 1.16.2
+    hash: ae83f761db80166a20bb38498edd009916b72563
+  pkg-ntp:
+    url: github.com/toitlang/pkg-ntp
+    name: ntp
+    version: 1.1.0
+    hash: e69bb1abc0d3d4aa7642eec3360e52744e4d011d
+  tftp:
+    url: github.com/davidg238/tftp
+    name: tftp
+    version: 2.4.1
+    hash: 5c6290299d59d0ba8085c29b80bb85ae0d8a12af
+    prefixes:
+      cli: pkg-cli
+      host: pkg-host
+  toit-color-tft:
+    url: github.com/toitware/toit-color-tft
+    name: color_tft
+    version: 2.1.0
+    hash: 8ae2796488705df1fc63c21a3ff435c942de6935
+    prefixes:
+      pixel_display: toit-pixel-display
+  toit-pixel-display:
+    url: github.com/toitware/toit-pixel-display
+    name: pixel_display
+    version: 2.11.0
+    hash: 59a4be9f0e6aa2321c6a032da44776f59af364b5
+    prefixes:
+      png-tools: toit-png-tools
+  toit-png-tools:
+    url: github.com/toitware/toit-png-tools
+    name: png-tools
+    version: 1.0.0
+    hash: ee472ac9d4333a138206f9d3a817d3c5432d6f87
