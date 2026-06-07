@@ -5,8 +5,13 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"os"
+	osexec "os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/davidg238/porta/devsdk/exec"
+	"github.com/spf13/cobra"
 )
 
 // parseDecodeURL extracts (node, blob) from a nodus://decode?node=&blob= URL.
@@ -191,4 +196,69 @@ func unregisterScheme(out io.Writer, appDir string, remove removeFn, run runFn) 
 	_ = run("update-desktop-database", appDir)
 	fmt.Fprintln(out, "unregistered nodus:// handler")
 	return nil
+}
+
+// execRun adapts the production os/exec runner to the runFn seam.
+func execRun(name string, args ...string) error {
+	_, err := exec.ExecRunner{}.Run(name, args...)
+	return err
+}
+
+// osLookPath is a package var so tests can stub it; defaults to os/exec.LookPath.
+var osLookPath = osexec.LookPath
+
+// osWriteFile is the production writeFn (0644).
+func osWriteFile(path string, data []byte) error { return os.WriteFile(path, data, 0o644) }
+
+// newOSPresenter builds the production presenter from the environment: stdout
+// TTY detection, zenity availability, the system temp dir, and os.WriteFile.
+func newOSPresenter(out io.Writer) *osPresenter {
+	isTTY := false
+	if fi, err := os.Stdout.Stat(); err == nil {
+		isTTY = fi.Mode()&os.ModeCharDevice != 0
+	}
+	_, zErr := osLookPath("zenity")
+	return &osPresenter{
+		out:       out,
+		isTTY:     isTTY,
+		hasZenity: zErr == nil,
+		tmpDir:    os.TempDir(),
+		run:       execRun,
+		writeFile: osWriteFile,
+	}
+}
+
+// applicationsDir is ~/.local/share/applications, where the .desktop is installed.
+func applicationsDir() string {
+	return filepath.Join(os.Getenv("HOME"), ".local", "share", "applications")
+}
+
+func newDecodeCmd() *cobra.Command {
+	var register, unregister bool
+	cmd := &cobra.Command{
+		Use:   "decode [nodus://decode?node&blob]",
+		Short: "Decode a panic from a nodus:// link (OS handler for porta's [decode] links)",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if register && unregister {
+				return fmt.Errorf("--register and --unregister are mutually exclusive")
+			}
+			if register {
+				exe, err := os.Executable()
+				if err != nil {
+					return fmt.Errorf("resolve nodus path: %w", err)
+				}
+				return registerScheme(cmd.OutOrStdout(), exe, applicationsDir(), osWriteFile, execRun)
+			}
+			if unregister {
+				return unregisterScheme(cmd.OutOrStdout(), applicationsDir(), os.Remove, execRun)
+			}
+			if len(args) != 1 {
+				return fmt.Errorf("expected a nodus://decode?... URL (or --register / --unregister)")
+			}
+			return runDecode(newOSPresenter(cmd.OutOrStdout()), newJagDecoder(), args[0])
+		},
+	}
+	cmd.Flags().BoolVar(&register, "register", false, "install the nodus:// OS scheme handler (.desktop + xdg-mime)")
+	cmd.Flags().BoolVar(&unregister, "unregister", false, "remove the nodus:// OS scheme handler")
+	return cmd
 }

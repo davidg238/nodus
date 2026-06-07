@@ -282,3 +282,30 @@ func TestUnregisterSchemeDeletesFile(t *testing.T) {
 		t.Errorf("deleted = %q", deleted)
 	}
 }
+
+func TestRootMountsDecode(t *testing.T) {
+	root := NewRootCmd()
+	if _, _, err := root.Find([]string{"decode"}); err != nil {
+		t.Errorf("root missing \"decode\" command: %v", err)
+	}
+}
+
+func TestDecodeCmdRejectsRegisterAndUnregister(t *testing.T) {
+	root := NewRootCmd()
+	root.SetArgs([]string{"decode", "--register", "--unregister"})
+	root.SetOut(&bytes.Buffer{})
+	root.SetErr(&bytes.Buffer{})
+	if err := root.Execute(); err == nil {
+		t.Fatal("expected error for --register + --unregister together")
+	}
+}
+
+func TestDecodeCmdRequiresURL(t *testing.T) {
+	root := NewRootCmd()
+	root.SetArgs([]string{"decode"})
+	root.SetOut(&bytes.Buffer{})
+	root.SetErr(&bytes.Buffer{})
+	if err := root.Execute(); err == nil {
+		t.Fatal("expected error when no URL and no flag given")
+	}
+}

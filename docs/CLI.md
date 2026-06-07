@@ -135,6 +135,36 @@ See [`PANIC-REPORTING.md`](PANIC-REPORTING.md) for how panics travel node → ga
 
 ---
 
+## `nodus decode`
+
+OS handler for the `[decode ↗]` links porta renders on `panic` rows in its web Logs
+panel. Clicking a link opens a `nodus://decode?node=<id>&blob=<base64>` URL, which the
+desktop hands to `nodus decode`; it decodes the blob with `jag decode` (resolving the
+`.snapshot` by the embedded program UUID) and shows the trace.
+
+```bash
+nodus decode "nodus://decode?node=fwkb&blob=WyNV…"   # usually invoked by a click, not by hand
+nodus decode --register                               # install the OS handler (one-time)
+nodus decode --unregister                             # remove it
+```
+
+| Flag | Meaning |
+|------|---------|
+| `--register` | Install the `nodus://` scheme handler: writes `~/.local/share/applications/nodus.desktop` (with the **absolute** path to this `nodus` binary baked into `Exec=`, because GNOME/browser launches don't source your shell profile), then `xdg-mime default` + `update-desktop-database`. |
+| `--unregister` | Remove the `.desktop` and refresh the database. |
+
+**Display.** Run by hand in a terminal, it prints the trace to stdout. Launched by the
+browser (no terminal attached), it shows a `zenity` window; if `zenity` is absent it writes
+the trace to `/tmp/nodus-decode-<node>.txt` and posts a `notify-send`. The first click
+triggers a one-time browser "Open nodus?" confirmation.
+
+**Requirements.** `jag` on `PATH` and the matching `.snapshot` in the local jag cache —
+i.e. decode on the box that built the image (`nodus run` retains the snapshot there).
+Linux/X11 only. If there is no local snapshot, it shows the raw blob plus a
+`jag decode <blob>` hint instead.
+
+---
+
 ## `nodus flash`
 
 Flash and provision a **blank ESP32** over serial: installs the supervisor firmware and
