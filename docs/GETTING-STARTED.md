@@ -73,11 +73,12 @@ resolve.
 bash host/build-envelope.sh
 ```
 
-This produces an SDK-matched firmware envelope containing the keeper. The envelope carries
-**no** WiFi or gateway address — those are provisioned at flash time (step 4).
+This produces an SDK-matched firmware envelope containing the keeper, written to the
+gitignored `build/` directory. The envelope carries **no** WiFi or gateway address — those
+are provisioned at flash time (step 4).
 
 > Rebuilding? Delete stale artifacts first — the script reuses an existing envelope:
-> `rm -f firmware-esp32.envelope supervisor.* && bash host/build-envelope.sh`
+> `rm -rf build && bash host/build-envelope.sh`
 
 ---
 

@@ -14,3 +14,8 @@ host/firmware
 
 # Local secrets — provisioning credentials, never commit
 docs/secrets.md
+
+# Not-ready examples — kept on disk, untracked until their HW story is verified
+examples/control-demo/
+examples/door/
+examples/pid-faceplate/
