@@ -24,3 +24,16 @@ func parseDecodeURL(raw string) (node, blob string, err error) {
 	}
 	return q.Get("node"), blob, nil
 }
+
+// desktopEntry builds the .desktop registering nodus as the nodus:// handler.
+// exePath is baked in absolute on purpose: GNOME/browser launches do not source
+// ~/.bashrc, so a bare "nodus" on Exec would often fail to resolve.
+func desktopEntry(exePath string) string {
+	return fmt.Sprintf(`[Desktop Entry]
+Type=Application
+Name=nodus decode
+Exec=%s decode %%u
+MimeType=x-scheme-handler/nodus;
+NoDisplay=true
+`, exePath)
+}

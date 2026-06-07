@@ -47,3 +47,17 @@ func TestParseDecodeURLMissingBlob(t *testing.T) {
 		t.Errorf("error should mention blob, got %q", err.Error())
 	}
 }
+
+func TestDesktopEntry(t *testing.T) {
+	s := desktopEntry("/home/u/go/bin/nodus")
+	for _, want := range []string{
+		"Exec=/home/u/go/bin/nodus decode %u",
+		"MimeType=x-scheme-handler/nodus;",
+		"Type=Application",
+		"NoDisplay=true",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("desktop entry missing %q\ngot:\n%s", want, s)
+		}
+	}
+}
