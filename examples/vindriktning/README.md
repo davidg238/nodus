@@ -30,5 +30,5 @@ Via the pod spec / `pod_deploy` (nodus MCP), or directly:
 
 ```bash
 nodus run examples/vindriktning/vin.toit -d <node> --lifecycle run-loop --trigger boot --power-mode always-on
-porta device set-forward -d <node> --telemetry on   # telemetry forwarding
+porta device set-forward -d <node> --print off --log off --telemetry on   # telemetry forwarding
 ```

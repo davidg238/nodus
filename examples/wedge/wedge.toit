@@ -7,7 +7,8 @@
 // is abandoned.
 //
 // Each (re)start logs a boot banner; with log forwarding on
-// (`porta device set-forward --log on`) those banners ship as telemetry, so the restart
+// (`porta device set-forward --print off --log on --telemetry off`) those banners ship
+// as telemetry, so the restart
 // cadence is observable from the gateway. The crisp "payload wedge missed its checkin
 // — restarting" line is a supervisor serial print and is NOT forwarded — a known
 // gateway blind spot (the gateway sees the effect, not the cause).

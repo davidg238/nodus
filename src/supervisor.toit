@@ -346,6 +346,10 @@ run-always-on bucket/storage.Bucket inventory/Inventory id/string poll-interval-
         now-us := clock-us
         policy := load-forward-policy bucket
         due := {:}
+        // last-ship is the cadence TICK, not a ship receipt: it advances whenever a
+        // stream is due (its every_s window elapsed), independent of whether anything
+        // of that stream actually drained/shipped. should-ship still gates on/off and
+        // min-level separately, so an off stream never ships regardless of the tick.
         ["print", "log", "telemetry"].do: | s/string |
           if stream-due policy[s] --now-us=now-us --last-us=last-ship[s]:
             due[s] = true
