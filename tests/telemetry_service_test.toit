@@ -35,4 +35,18 @@ main:
   expect-equals 7 out[3]["value"]
   expect (out[3]["value"] is int)
   expect-equals 0 (provider.drain).size
+
+  // --- (c) report --timestamp carries the caller's event time onto the wire (additive). ---
+  m2 := TelemetryBuffer --cap=8
+  p2 := TelemetryServiceProvider --metric=m2 --prints=(PrintRing --cap=4) --logs=(LogRing --cap=4)
+  p2.report "door" 0 --timestamp=12345
+  w := p2.drain
+  expect-equals 1 w.size
+  expect-equals "metric" w[0]["kind"]
+  expect-equals 12345 w[0]["ts"]
+  // Default timestamp stamps now (present + positive).
+  p2.report "door" 1
+  w2 := p2.drain
+  expect (w2[0].contains "ts")
+  expect (w2[0]["ts"] > 0)
   print "telemetry service OK"
