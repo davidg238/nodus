@@ -5,6 +5,9 @@
 import log.level show WARN-LEVEL FATAL-LEVEL
 import system.storage
 
+/** NVS key (in the supervisor's bucket) holding the resolved forwarding policy. */
+FORWARD-KEY ::= "forward_policy"
+
 // Lowercase level tokens for the porta wire (index == SDK log.level int).
 LEVEL-TOKENS_ ::= ["trace", "debug", "info", "warn", "error", "fatal"]
 
@@ -58,6 +61,8 @@ resolve-log_ spec/any -> Map:
 /**
 Decides whether an enriched wire $entry (a Map with "kind" and, for logs, a lowercase
   "level" token) is eligible to ship under the resolved $policy.
+  Intended for the enriched (b)-format wire entries where logs carry a `"level"` token;
+  (a)-format entries fold the level into the text and have no `"level"` key.
   - "panic"  → always (must-deliver subset).
   - "print"  → policy print gate.
   - "metric" → policy telemetry gate.
@@ -80,9 +85,6 @@ should-ship entry/Map policy/Map -> bool:
     if lvl == null: return true                           // Unleveled line, log on.
     return lvl >= log-pol["level"]
   return false
-
-/** NVS key (in the supervisor's bucket) holding the resolved forwarding policy. */
-FORWARD-KEY ::= "forward_policy"
 
 /** Loads the resolved policy from $bucket, or the conservative all-off default if none. */
 load-forward-policy bucket/storage.Bucket -> Map:
