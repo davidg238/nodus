@@ -229,3 +229,56 @@ func TestRunDecodeBadURL(t *testing.T) {
 		t.Errorf("bad URL should PresentError, got %q", p.kind)
 	}
 }
+
+// multiRunner records every command (recordingRunner keeps only the last).
+type multiRunner struct{ calls [][]string }
+
+func (m *multiRunner) runErr(name string, args ...string) error {
+	m.calls = append(m.calls, append([]string{name}, args...))
+	return nil
+}
+
+func TestRegisterScheme(t *testing.T) {
+	mw := newMemWriter()
+	rr := &recordingRunner{}
+	var out bytes.Buffer
+	err := registerScheme(&out, "/abs/nodus", "/home/u/.local/share/applications", mw.write, rr.runErr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(mw.files["/home/u/.local/share/applications/nodus.desktop"])
+	if !strings.Contains(got, "Exec=/abs/nodus decode %u") {
+		t.Errorf("written desktop file = %q", got)
+	}
+	if !strings.Contains(strings.Join(rr.argv, " "), "update-desktop-database") {
+		t.Errorf("expected update-desktop-database, got %q", strings.Join(rr.argv, " "))
+	}
+}
+
+func TestRegisterSchemeRunsXdgMime(t *testing.T) {
+	mr := &multiRunner{}
+	if err := registerScheme(&bytes.Buffer{}, "/abs/nodus", "/apps", newMemWriter().write, mr.runErr); err != nil {
+		t.Fatal(err)
+	}
+	var sawMime bool
+	for _, c := range mr.calls {
+		if c[0] == "xdg-mime" && strings.Join(c, " ") == "xdg-mime default nodus.desktop x-scheme-handler/nodus" {
+			sawMime = true
+		}
+	}
+	if !sawMime {
+		t.Errorf("expected xdg-mime default call, got %v", mr.calls)
+	}
+}
+
+func TestUnregisterSchemeDeletesFile(t *testing.T) {
+	deleted := ""
+	rm := func(path string) error { deleted = path; return nil }
+	mr := &multiRunner{}
+	if err := unregisterScheme(&bytes.Buffer{}, "/apps", rm, mr.runErr); err != nil {
+		t.Fatal(err)
+	}
+	if deleted != "/apps/nodus.desktop" {
+		t.Errorf("deleted = %q", deleted)
+	}
+}

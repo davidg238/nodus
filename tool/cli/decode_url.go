@@ -157,3 +157,38 @@ func runDecode(p decodePresenter, dec panicDecoder, rawurl string) error {
 	}
 	return p.Present(title, trace)
 }
+
+// removeFn deletes a file (os.Remove in production).
+type removeFn func(path string) error
+
+// registerScheme writes nodus.desktop into appDir and points the nodus:// MIME
+// handler at it, narrating each action to out. exePath is baked in absolute.
+func registerScheme(out io.Writer, exePath, appDir string, write writeFn, run runFn) error {
+	desktop := filepath.Join(appDir, "nodus.desktop")
+	if err := write(desktop, []byte(desktopEntry(exePath))); err != nil {
+		return fmt.Errorf("write %s: %w", desktop, err)
+	}
+	fmt.Fprintf(out, "wrote %s\n", desktop)
+	if err := run("xdg-mime", "default", "nodus.desktop", "x-scheme-handler/nodus"); err != nil {
+		return fmt.Errorf("xdg-mime default: %w", err)
+	}
+	fmt.Fprintln(out, "set x-scheme-handler/nodus -> nodus.desktop")
+	if err := run("update-desktop-database", appDir); err != nil {
+		return fmt.Errorf("update-desktop-database: %w", err)
+	}
+	fmt.Fprintln(out, "updated desktop database. Try clicking a [decode] link in porta now.")
+	return nil
+}
+
+// unregisterScheme deletes nodus.desktop and refreshes the database. Removing the
+// MIME default is best-effort (xdg-mime has no clean "unset").
+func unregisterScheme(out io.Writer, appDir string, remove removeFn, run runFn) error {
+	desktop := filepath.Join(appDir, "nodus.desktop")
+	if err := remove(desktop); err != nil {
+		return fmt.Errorf("remove %s: %w", desktop, err)
+	}
+	fmt.Fprintf(out, "removed %s\n", desktop)
+	_ = run("update-desktop-database", appDir)
+	fmt.Fprintln(out, "unregistered nodus:// handler")
+	return nil
+}
