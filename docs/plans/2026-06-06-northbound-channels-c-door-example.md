@@ -10,7 +10,7 @@
 
 **Source spec:** `docs/specs/2026-06-06-northbound-channels-c-door-example-design.md`
 
-**Cross-repo dependency:** Task 1 emits an additive `"ts"` on the metric wire entry. porta must ingest it as the metric's event time (else it ingest-stamps at receipt). A coordination doc (`docs/porta-coordination-door-timestamp.md`) is a deliverable of Task 1; the porta side is built in parallel by claudePorta. The change is additive and lossless: an un-updated porta ignores the extra key.
+**Cross-repo dependency:** Task 1 emits an additive `"ts"` on the metric wire entry. porta must ingest it as the metric's event time (else it ingest-stamps at receipt). A coordination doc (`docs/specs/porta-coordination-door-timestamp.md`) is a deliverable of Task 1; the porta side is built in parallel by claudePorta. The change is additive and lossless: an un-updated porta ignores the extra key.
 
 ---
 
@@ -32,7 +32,7 @@
 - `examples/door/README.md` *(new)* — power story, forwarding policy, fwkb GPIO0 HW test.
 
 **Coordination (`docs/`):**
-- `docs/porta-coordination-door-timestamp.md` *(new)* — the metric-`ts` wire proposal.
+- `docs/specs/porta-coordination-door-timestamp.md` *(new)* — the metric-`ts` wire proposal.
 
 ---
 
@@ -43,7 +43,7 @@
 - Modify: `src/telemetry_codec.toit`
 - Test: `tests/telemetry_service_test.toit`
 - Test: `tests/telemetry_codec_test.toit`
-- Create: `docs/porta-coordination-door-timestamp.md`
+- Create: `docs/specs/porta-coordination-door-timestamp.md`
 
 - [ ] **Step 1: Write the failing test (service: explicit timestamp reaches the wire; default stamps now)**
 
@@ -125,7 +125,7 @@ Expected: PASS (both print their `OK` line).
 
 - [ ] **Step 7: Write the porta coordination doc**
 
-Create `docs/porta-coordination-door-timestamp.md`:
+Create `docs/specs/porta-coordination-door-timestamp.md`:
 
 ```markdown
 # porta coordination — metric `ts` on `data?id=` entries (northbound-channels c)
@@ -169,7 +169,7 @@ metric entry:
 - [ ] **Step 8: Commit**
 
 ```bash
-git add src/telemetry_service.toit src/telemetry_codec.toit tests/telemetry_service_test.toit tests/telemetry_codec_test.toit docs/porta-coordination-door-timestamp.md
+git add src/telemetry_service.toit src/telemetry_codec.toit tests/telemetry_service_test.toit tests/telemetry_codec_test.toit docs/specs/porta-coordination-door-timestamp.md
 git commit -m "feat(nodus): additive report --timestamp + metric ts on the data wire (c)
 
 Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
@@ -1092,8 +1092,8 @@ deploy the door payload, and use GPIO0 (BOOT button) as the door contact. Confir
 within 5 s = one radio session for both; standalone close = no radio + `queued close` line;
 next open = deferred close (earlier ts) then open; keep-alive flush; zero radio on a standalone
 close (the power claim). Also reflash both HW nodes for (b)+(c) once porta's `set-forward` +
-metric-`ts` ingest sides are built (see `docs/porta-coordination-set-forward.md` and
-`docs/porta-coordination-door-timestamp.md`).
+metric-`ts` ingest sides are built (see `docs/specs/porta-coordination-set-forward.md` and
+`docs/specs/porta-coordination-door-timestamp.md`).
 
 ---
 
