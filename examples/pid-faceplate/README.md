@@ -55,40 +55,51 @@ toit tool snapshot-to-image -m32 --format=binary -o pf.bin pf.snapshot
 
 Deliver as an always-on `run-loop` container to the fw_keyboard node:
 
+With the `nodus` dev tool (builds + delivers in one step):
+
 ```bash
-container install pid-faceplate pf.bin -d <node> --lifecycle=run-loop
-device set-power-mode always-on -d <node>
-device set-console on -d <node>
+PORTA_SERVER=http://<gw>:6970 nodus run examples/pid-faceplate/pid_faceplate.toit \
+    -d <node> --lifecycle run-loop --trigger boot
+porta device set-power-mode always-on -d <node>
+porta device set-forward -d <node> --print off --log on --telemetry on
 ```
+
+> Forwarding now uses the absolute `set-forward` verb (the old `set-console` toggle was
+> retired in the northbound-channels work); `--telemetry on` is what forwards `pv`/`sp`/`out`.
 
 Then verify on the device: the faceplate renders; PV converges to SP in AUTO; jog
 Up/Down moves SP, Select toggles AUTO/MAN, Left/Right moves output in MAN; telemetry
-`pv`/`sp`/`out` update; `device set pid-faceplate sp 80` moves the live setpoint and an
+`pv`/`sp`/`out` update; `porta device set pid-faceplate sp 80` moves the live setpoint and an
 operator jog between gateway writes is not reverted.
 
-## Status / known limitation (2026-06-01)
+## Status / known limitation (rehabbed 2026-06-07)
 
-**Not yet hardware-verified end-to-end: it OOMs on a classic (no-PSRAM) ESP32.** The code
-is correct — the faceplate renders and PV converges — but the node runs out of memory
-within ~1 minute. This is a **memory-budget / fragmentation wall**, not a leak:
+**Rehabbed to current nodus** (northbound-channels a/b/c + the metric-timestamp fix): builds
+clean, 5/5 host suites pass, telemetry uses the current `report` API and `set-forward`
+forwarding. The remaining open issue is memory on a classic (no-PSRAM) ESP32.
 
-- The app's own heap stays flat. What exhausts is the *system* heap: the TrueColor 320-wide
-  `pixel_display` strip canvases are ~7.5 KB **external (non-compactable) ByteArrays**;
-  allocated/freed every redraw they fragment the malloc heap until a contiguous block can't
-  be found, and the **supervisor's poll** is the allocation that fails
-  (`run-always-on supervisor.toit:267`).
-- A 320×240 true-color GUI + WiFi + the always-on supervisor + the control loop does not fit
-  the classic ESP32's ~240 KB internal heap.
+**OOM background — a memory-budget / fragmentation wall, not a leak:** the app's own heap
+stays flat; the *system* heap exhausts. The TrueColor `pixel_display` strip canvases are
+**external (non-compactable) ByteArrays** allocated/freed every redraw; variable-sized, they
+fragment the malloc heap until a contiguous block can't be found, and the **supervisor's
+poll** is the allocation that fails. A 320×240 true-color GUI + WiFi + the always-on
+supervisor + the control loop is a tight fit in the classic ESP32's ~240 KB internal heap.
 
-What was tried and ruled out: keyboard FIFO churn (none), slower config/telemetry cadence
-(not the cause), and **change-gated redraws** — `faceplate.update` now only mutates an
-element when its 0.1-rounded value changes and skips `display.draw` when nothing moved
-(kept, it's a real improvement, but the churn is largely UI-rate-independent and it still
-OOMs during the convergence transient).
+**Mitigations applied here (2026-06-07):**
+- `faceplate.draw-frame` caps `display.max-patch-size` (default 6000 → `MAX-PATCH-SIZE` 600)
+  so every redraw allocates small, near-uniform-height strips the allocator can recycle,
+  instead of letting a narrow dirty rect grow a tall, oddly-sized canvas.
+- The redraw gate is coarsened from 0.1 to whole units, cutting redraws ~10× through the
+  convergence transient (the window where it fragmented to OOM).
+- (Earlier, kept: change-gated redraws — only mutate/`draw` when a shown value moved.)
 
-**To actually run this:** use a board with **PSRAM** (so canvas buffers land off the
-internal heap) — e.g. an ESP32-WROVER module or an ESP32-S3 — or shrink the display
-footprint substantially.
+These reduce both peak allocation and churn; whether they get a no-PSRAM ESP32 past the
+convergence transient is being measured on HW (`MAX-PATCH-SIZE` is the tuning knob).
+
+**To run robustly regardless:** use a board with **PSRAM** (canvas buffers land off the
+internal heap) — ESP32-WROVER / ESP32-S3 — or shrink the footprint further (a lower-bit-depth
+`pixel_display` flavor such as gray-scale/several-color = 1 byte/px instead of true-color's 3,
+which needs a matching TFT driver; or marker-based readouts to shrink dirty rectangles).
 
 ## Reading a node crash (panic decode)
 

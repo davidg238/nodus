@@ -14,6 +14,10 @@ Y-BOTTOM ::= 220   // pixel y of value 0
 SPAN     ::= 200   // Y-BOTTOM - Y-TOP
 BAR-X    ::= 30
 BAR-W    ::= 24
+// Per-draw true-color strip canvas budget (pixel_display default is 6000). Small + fixed so
+// every redraw allocates small external ByteArrays of similar size — the malloc heap then
+// recycles freed strips instead of fragmenting (the OOM cause on a no-PSRAM ESP32).
+MAX-PATCH-SIZE ::= 600
 
 clamp01_ v/float -> float:
   if v < 0.0:   return 0.0
@@ -45,11 +49,11 @@ class Faceplate:
   pv-txt_/Label?  := null
   sp-txt_/Label?  := null
   out-txt_/Label? := null
-  // Last displayed values (rounded to 0.1, the readout precision) so update only
-  // touches an element when its shown value actually changes. Mutating an element
-  // marks it dirty, and every dirty element is re-rendered into a fresh strip canvas
-  // on the next draw — unconditional per-frame setters churned the heap to OOM.
-  pv-key_/int   := -1     // (value * 10) rounded; -1 forces the first draw.
+  // Last displayed values (rounded to whole units) so update only touches an element when its
+  // shown value actually changes. Mutating an element marks it dirty, and every dirty element
+  // is re-rendered into a fresh strip canvas on the next draw — unconditional per-frame
+  // setters churned the heap to OOM, so the gate is deliberately coarse.
+  pv-key_/int   := -1     // value rounded to the nearest whole unit; -1 forces the first draw.
   sp-key_/int   := -1
   out-key_/int  := -1
   auto_/bool?   := null
@@ -61,6 +65,12 @@ class Faceplate:
   // Draw the static frame (axis + scale labels) and create the dynamic elements.
   // Call once before the first update.
   draw-frame -> none:
+    // OOM mitigation (classic no-PSRAM ESP32): cap the per-draw strip canvas small so the
+    // true-color render allocates small, near-uniform-height external ByteArrays. The default
+    // (6000) lets a narrow dirty rect grow a tall strip; large/variable strip canvases churn
+    // and fragment the malloc heap until the supervisor's poll can't find a contiguous block.
+    // Smaller = lower peak + less fragmentation (more, smaller strips per draw). Tunable.
+    display_.max-patch-size = MAX-PATCH-SIZE
     display_.background = 0x000000
     display_.remove-all
     // Vertical axis as a 1px-wide div.
@@ -89,12 +99,14 @@ class Faceplate:
     display_.draw
 
   // Update dynamic elements from a snapshot, then re-render — but only the parts whose
-  // displayed (0.1-rounded) value changed, and only draw at all if something moved.
-  // A settled loop redraws nothing, so no strip canvases are allocated.
+  // displayed value changed (gated to whole units, ~2 px on the 0-100 axis), and only draw at
+  // all if something moved. A settled loop redraws nothing, so no strip canvases are
+  // allocated. The whole-unit gate (was 0.1) cuts redraws ~10x through the convergence
+  // transient — the window where the malloc heap fragments to OOM on a no-PSRAM ESP32.
   update s/Snapshot -> none:
     dirty := false
 
-    pv-key := (s.pv * 10.0).round
+    pv-key := s.pv.round
     if pv-key != pv-key_:
       pv-key_ = pv-key
       pv-bar_.y = value-to-y s.pv      // PV bar grows from its top edge down.
@@ -102,14 +114,14 @@ class Faceplate:
       pv-txt_.text = "PV $(%.1f s.pv)"
       dirty = true
 
-    sp-key := (s.sp * 10.0).round
+    sp-key := s.sp.round
     if sp-key != sp-key_:
       sp-key_ = sp-key
       sp-mark_.y = value-to-y s.sp     // SP marker tracks the setpoint along the axis.
       sp-txt_.text = "SP $(%.1f s.sp)"
       dirty = true
 
-    out-key := (s.out * 10.0).round
+    out-key := s.out.round
     if out-key != out-key_:
       out-key_ = out-key
       out-bar_.w = (s.out / 100.0 * 80.0).round   // OUT bar width scales 0-100 -> 0-80 px.
