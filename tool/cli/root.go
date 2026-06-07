@@ -27,6 +27,7 @@ func NewRootCmd() *cobra.Command {
 		newFlashCmd(),
 		newMCPCmd(),
 		newVersionCmd(),
+		newDecodeCmd(),
 	)
 	return root
 }
