@@ -4,6 +4,8 @@ package cli
 import (
 	"fmt"
 	"net/url"
+	"path/filepath"
+	"strings"
 )
 
 // parseDecodeURL extracts (node, blob) from a nodus://decode?node=&blob= URL.
@@ -36,4 +38,44 @@ Exec=%s decode %%u
 MimeType=x-scheme-handler/nodus;
 NoDisplay=true
 `, exePath)
+}
+
+type channel int
+
+const (
+	channelStdout channel = iota // running in a terminal — print plainly
+	channelZenity                // GUI dialog available
+	channelNotify                // no TTY, no zenity — temp file + notification
+)
+
+// chooseChannel selects how to present the trace: a terminal prints to stdout;
+// a browser-launched (no-TTY) handler uses zenity if present, else notify-send.
+func chooseChannel(isTTY, hasZenity bool) channel {
+	if isTTY {
+		return channelStdout
+	}
+	if hasZenity {
+		return channelZenity
+	}
+	return channelNotify
+}
+
+// decodeTempPath builds a temp-file path for a trace, sanitizing the label
+// (spaces/odd chars → '-') so it is a safe single filename.
+func decodeTempPath(tmpDir, label string) string {
+	safe := strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-':
+			return r
+		default:
+			return '-'
+		}
+	}, label)
+	return filepath.Join(tmpDir, "nodus-decode-"+safe+".txt")
+}
+
+// fallbackBody is shown when jag decode fails (no local snapshot): the raw blob
+// plus the where-to-decode hint, mirroring renderPanic's fallback.
+func fallbackBody(blob string) string {
+	return fmt.Sprintf("(no local snapshot — decode where the image was built)\njag decode %s", blob)
 }

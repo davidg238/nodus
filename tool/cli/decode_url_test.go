@@ -61,3 +61,34 @@ func TestDesktopEntry(t *testing.T) {
 		}
 	}
 }
+
+func TestChooseChannel(t *testing.T) {
+	cases := []struct {
+		tty, zen bool
+		want     channel
+	}{
+		{true, true, channelStdout},
+		{true, false, channelStdout},
+		{false, true, channelZenity},
+		{false, false, channelNotify},
+	}
+	for _, c := range cases {
+		if got := chooseChannel(c.tty, c.zen); got != c.want {
+			t.Errorf("chooseChannel(tty=%v,zen=%v) = %v, want %v", c.tty, c.zen, got, c.want)
+		}
+	}
+}
+
+func TestDecodeTempPath(t *testing.T) {
+	got := decodeTempPath("/tmp", "panic 30aea41a6208")
+	if got != "/tmp/nodus-decode-panic-30aea41a6208.txt" {
+		t.Errorf("decodeTempPath = %q", got)
+	}
+}
+
+func TestFallbackBody(t *testing.T) {
+	s := fallbackBody("BLOB")
+	if !strings.Contains(s, "no local snapshot") || !strings.Contains(s, "jag decode BLOB") {
+		t.Errorf("fallbackBody = %q", s)
+	}
+}
