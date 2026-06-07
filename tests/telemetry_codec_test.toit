@@ -69,6 +69,7 @@ main:
   expect-equals "metric" w[5]["kind"]
   expect-equals "pm25" w[5]["name"]
   expect-equals 13.0 w[5]["value"]
+  expect-equals 8 w[5]["ts"]                            // metric carries its event ts (additive)
   expect-equals "log" w[6]["kind"]
   expect-equals "warn" w[6]["level"]
   expect (w[6]["text"].contains "dropped 3")

@@ -15,8 +15,8 @@ interface TelemetryService:
       --major=1
       --minor=0
 
-  /** Reports a scalar metric $value under $name. $value must be an int, float, bool, or string. */
-  report name/string value -> none
+  /** Reports a scalar metric $value under $name at optional event $timestamp (ns since epoch; default now). $value must be an int, float, bool, or string. */
+  report name/string value --timestamp/int?=null -> none
   static REPORT-INDEX ::= 1
 
   /** Returns a flat, wire-mapped list of all buffered print/log/metric entries and empties the rings. */
@@ -29,7 +29,7 @@ class TelemetryServiceClient extends services.ServiceClient implements Telemetry
     assert: selector.matches SELECTOR
     super selector
 
-  report name/string value -> none: invoke_ TelemetryService.REPORT-INDEX [name, value]
+  report name/string value --timestamp/int?=null -> none: invoke_ TelemetryService.REPORT-INDEX [name, value, timestamp]
   drain -> List: return invoke_ TelemetryService.DRAIN-INDEX null
 
 class TelemetryServiceProvider extends services.ServiceProvider
@@ -46,12 +46,13 @@ class TelemetryServiceProvider extends services.ServiceProvider
 
   handle index/int arguments/any --gid/int --client/int -> any:
     if index == TelemetryService.REPORT-INDEX:
-      return report arguments[0] arguments[1]
+      return report arguments[0] arguments[1] --timestamp=arguments[2]
     if index == TelemetryService.DRAIN-INDEX: return drain
     unreachable
 
-  report name/string value -> none:
-    metric_.add {"ts": Time.now.ns-since-epoch, "name": name, "value": value}
+  report name/string value --timestamp/int?=null -> none:
+    ts := timestamp or Time.now.ns-since-epoch
+    metric_.add {"ts": ts, "name": name, "value": value}
 
   drain -> List:
     return wire-entries --print=prints_.drain --log=logs_.drain --metric=metric_.drain

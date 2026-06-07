@@ -33,5 +33,5 @@ wire-entries --print/List --log/List --metric/List -> List:
     else: out.add {"kind": "log", "level": (level-token e["level"]), "text": e["message"]}
   metric.do: | e/Map |
     if e.get "dropped": out.add {"kind": "log", "level": "warn", "text": "telemetry: dropped $e["dropped"]"}
-    else: out.add {"kind": "metric", "name": e["name"], "value": e["value"]}
+    else: out.add {"kind": "metric", "name": e["name"], "value": e["value"], "ts": e["ts"]}
   return out

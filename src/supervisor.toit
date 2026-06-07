@@ -1,5 +1,6 @@
 // device/supervisor.toit
 import esp32
+import gpio
 import log
 import net
 import uuid
@@ -31,6 +32,7 @@ import .forward_policy show resolve-forward-policy load-forward-policy save-forw
 import .control_service show ControlServiceProvider
 import .watchdog_service show WatchdogServiceProvider
 import .gateway_config show GatewayConfig resolve-gateway-config KEY-GROUP
+import .wake_arm show WakeArm resolve-wake-arm
 
 /** Fallback poll cadence (seconds) before the node has been told otherwise. */
 DEFAULT-POLL-S ::= 30
@@ -132,7 +134,6 @@ main:
 
   // --- deep-sleep mode (default, unchanged below) ---
   run-once-handles := start-installed inventory
-  arm-wakeups inventory
 
   if run-once-handles.is-empty:
     // No run-once payloads to await: preserve the M1-verified deep-sleep timing.
@@ -153,6 +154,10 @@ main:
   // (always the FATAL/panic must-deliver subset). flush-telemetry_ early-returns
   // before radio bring-up when nothing is eligible, so an all-off node stays dark.
   flush-telemetry_ bucket id gw
+
+  // Arm the next wake from the settled post-observe pin levels (a door that closed during
+  // the observe window must arm for OPEN, not the level read at wake).
+  arm-wakeups inventory
 
   print "supervisor: deep-sleeping for $(poll-interval-s)s"
   esp32.deep-sleep (Duration --s=poll-interval-s)
@@ -457,13 +462,39 @@ sweep-watchdog wd/WatchdogServiceProvider managed/Map inventory/Inventory -> non
     esp32.watchdog-reset    // bound the feed gap if several payloads abandon at once
     log-watchdog-event_ --level=log.ERROR-LEVEL "watchdog: $name abandoned after $(wd.max-restarts) restarts — no longer restarting"
 
-/** Re-arms GPIO (ext1) wake sources declared by installed apps' triggers. */
+/**
+Re-arms the GPIO (ext1) wake for the next deep-sleep from installed apps' triggers. Reads
+  each declared pin's current level on device and asks $resolve-wake-arm for the single ext1
+  mode/mask: a pin declared with both gpio-high and gpio-low arms the OPPOSITE of its current
+  level ("wake on change"); high-only arms wake-on-high (legacy); low-only arms wake-on-low.
+  Call this just before deep-sleep so the level read reflects the settled post-observe state.
+*/
 arm-wakeups inventory/Inventory -> none:
-  mask := 0
-  inventory.apps.do: | _ a/InstalledApp | mask |= a.triggers.ext1-high-mask
-  if mask != 0:
-    esp32.enable-external-wakeup mask true
-    print "supervisor: armed ext1 wake mask=0x$(%x mask)"
+  high-pins := []
+  low-pins := []
+  inventory.apps.do: | _ a/InstalledApp |
+    a.triggers.gpio-high.do: high-pins.add it
+    a.triggers.gpio-low.do: low-pins.add it
+  if high-pins.is-empty and low-pins.is-empty: return
+  levels := read-pin-levels (high-pins + low-pins)
+  arm/WakeArm? := resolve-wake-arm --high-pins=high-pins --low-pins=low-pins --levels=levels
+  if arm == null: return
+  esp32.enable-external-wakeup arm.mask arm.on-any-high
+  print "supervisor: armed ext1 wake mask=0x$(%x arm.mask) on-any-high=$arm.on-any-high"
+
+/**
+Reads each pin's current input level (0/1) into a pin->level map. Active-low sensors
+  (reed-to-GND, the GPIO0 BOOT button) use a pull-up, so a resting pin reads high. On-device
+  only — the gpio read throws on host; arm-wakeups is exercised only on hardware.
+*/
+read-pin-levels pins/List -> Map:
+  levels := {:}
+  pins.do: | pin/int |
+    if not (levels.contains pin):
+      p := gpio.Pin pin --input --pull-up
+      try: levels[pin] = p.get
+      finally: p.close
+  return levels
 
 /** Spawns the hub in its own process: the three rings, the Print/Log capture
     providers, plus the Telemetry (drain hub), Trace, and Control providers. */

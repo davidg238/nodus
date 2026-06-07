@@ -1,0 +1,9 @@
+$schema: https://toit.io/schemas/artemis/pod-specification/v1.json
+name: door
+sdk-version: v2.0.0-alpha.192
+containers:
+  door:
+    entrypoint: door.toit
+    lifecycle: run-once
+    triggers: [boot, gpio-high=0, gpio-low=0, interval=3600]
+    runlevel: 3
