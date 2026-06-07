@@ -1,0 +1,49 @@
+package cli
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestParseDecodeURL(t *testing.T) {
+	node, blob, err := parseDecodeURL("nodus://decode?node=30aea41a6208&blob=WyNV")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if node != "30aea41a6208" {
+		t.Errorf("node = %q", node)
+	}
+	if blob != "WyNV" {
+		t.Errorf("blob = %q", blob)
+	}
+}
+
+func TestParseDecodeURLPercentEncoded(t *testing.T) {
+	// base64 '+ / =' arrive percent-encoded; query parsing must restore them.
+	node, blob, err := parseDecodeURL("nodus://decode?node=n1&blob=ab%2Bc%2Fd%3D")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if node != "n1" {
+		t.Errorf("node = %q", node)
+	}
+	if blob != "ab+c/d=" {
+		t.Errorf("blob = %q (percent-decoding failed)", blob)
+	}
+}
+
+func TestParseDecodeURLWrongScheme(t *testing.T) {
+	if _, _, err := parseDecodeURL("https://decode?blob=x"); err == nil {
+		t.Fatal("expected error for non-nodus scheme")
+	}
+}
+
+func TestParseDecodeURLMissingBlob(t *testing.T) {
+	_, _, err := parseDecodeURL("nodus://decode?node=n1")
+	if err == nil {
+		t.Fatal("expected error for missing blob")
+	}
+	if !strings.Contains(err.Error(), "blob") {
+		t.Errorf("error should mention blob, got %q", err.Error())
+	}
+}
