@@ -13,22 +13,20 @@
 // gateway blind spot (the gateway sees the effect, not the cause).
 //
 // Deploy:  nodus run examples/wedge/wedge.toit -d fwkb --lifecycle run-loop --trigger boot
-import nodus.telemetry_service show TelemetryServiceClient
+import log
 import nodus.watchdog_service show WatchdogServiceClient
 
 CHECKIN-DEADLINE-MS ::= 15_000   // Well under the 60s loop sweep, so always overdue.
 
 main:
-  tel := TelemetryServiceClient
-  tel.open
-  tel.log "wedge: boot — registering watchdog (deadline $(CHECKIN-DEADLINE-MS)ms), then going silent"
+  log.info "wedge: boot — registering watchdog (deadline $(CHECKIN-DEADLINE-MS)ms), then going silent"
 
   wd := WatchdogServiceClient
   wd.open
   // register returns false until the supervisor has tracked this container (startup or
   // post-restart race) — retry until it sticks, exactly like the vin payload.
   while not (wd.register CHECKIN-DEADLINE-MS): sleep --ms=100
-  tel.log "wedge: registered — now wedged (never checking in); expecting a watchdog restart"
+  log.info "wedge: registered — now wedged (never checking in); expecting a watchdog restart"
 
   // Stay alive but never check in: the process lives, the "reader" is dead. This is
   // precisely what the watchdog guards against — a payload that is up but stuck.
