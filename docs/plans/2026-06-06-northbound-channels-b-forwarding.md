@@ -20,11 +20,11 @@ the supervisor (not the spawned provider) avoids the `spawn`-deep-copy stale-sta
 sub-spec (a).
 
 **Tech Stack:** Toit (SDK v2.0.0-alpha.192). Host test suites under `tests/`. porta wire shape
-ratified 2026-06-06 (see `docs/porta-coordination-set-forward.md`): **hard cut** from
+ratified 2026-06-06 (see `docs/specs/porta-coordination-set-forward.md`): **hard cut** from
 `set-console`; **stream-as-`kind`** (`kind:"print"` + optional lowercase `level` on log lines).
 
 **Source spec:** `docs/specs/2026-06-06-northbound-channels-b-forwarding-design.md`
-**porta coordination (ratified):** `docs/porta-coordination-set-forward.md`
+**porta coordination (ratified):** `docs/specs/porta-coordination-set-forward.md`
 
 ---
 
@@ -1073,7 +1073,7 @@ git commit -m "chore(nodus): northbound-channels (b) verification fixups" || ech
   both HW nodes (fwkb, vin) need a reflash to honour it — but that happens in a later
   deploy/verify session alongside (c), per the milestone roadmap. This plan delivers green host
   suites + clean analysis only.
-- **porta side is tracked separately** (ratified in `docs/porta-coordination-set-forward.md`):
+- **porta side is tracked separately** (ratified in `docs/specs/porta-coordination-set-forward.md`):
   `set-forward` verb/CLI, the enriched ingest (`kind:"print"` + `level`), and `monitor`
   rendering land on the porta repo. nodus's enriched entries are backward-compatible, so a node
   on (b) firmware ingests cleanly even against a not-yet-updated porta (it just loses the
