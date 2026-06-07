@@ -1,7 +1,7 @@
 // tests/forward_policy_test.toit — pure forwarding-policy logic.
 import expect show *
 import system.storage
-import nodus.forward_policy show level-token parse-level resolve-forward-policy default-forward-policy should-ship FORWARD-KEY load-forward-policy save-forward-policy
+import nodus.forward_policy show level-token parse-level resolve-forward-policy default-forward-policy should-ship FORWARD-KEY load-forward-policy save-forward-policy stream-due
 
 main:
   // level-token: SDK int → lowercase porta vocab token (index == level int).
@@ -94,5 +94,12 @@ main:
   expect-equals true back["telemetry"]["on"]
   expect-equals false back["print"]["on"]
   bucket.remove FORWARD-KEY
+
+  // stream-due: with no every_s the stream is always due (coalesce with the window).
+  // With every_s set, it is due only once that many seconds have elapsed since last ship.
+  expect (stream-due {"on": true} --now-us=10_000_000 --last-us=0)              // no every_s
+  expect (stream-due {"on": true, "every_s": 300} --now-us=0 --last-us=0)        // never shipped (last 0)
+  expect-not (stream-due {"on": true, "every_s": 300} --now-us=100_000_000 --last-us=1)   // 100s < 300s
+  expect (stream-due {"on": true, "every_s": 300} --now-us=301_000_000 --last-us=1_000_000) // 300s elapsed
 
   print "forward_policy OK"

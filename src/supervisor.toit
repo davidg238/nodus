@@ -27,7 +27,7 @@ import .telemetry_service show TelemetryServiceClient TelemetryServiceProvider
 import .trace_service show TraceServiceProvider
 import .telemetry_codec show build-data-body
 import .config_store show load-config save-config set-config
-import .forward_policy show resolve-forward-policy load-forward-policy save-forward-policy should-ship
+import .forward_policy show resolve-forward-policy load-forward-policy save-forward-policy should-ship stream-due
 import .control_service show ControlServiceProvider
 import .watchdog_service show WatchdogServiceProvider
 import .gateway_config show GatewayConfig resolve-gateway-config KEY-GROUP
@@ -330,6 +330,7 @@ run-always-on bucket/storage.Bucket inventory/Inventory id/string poll-interval-
   arm-wakeups inventory
   managed.do: | name/string c/containers.Container | wd.track name c.gid
 
+  last-ship := {"print": 0, "log": 0, "telemetry": 0}
   while true:
     esp32.watchdog-reset
     catch --trace:
@@ -342,7 +343,14 @@ run-always-on bucket/storage.Bucket inventory/Inventory id/string poll-interval-
     sweep-watchdog wd managed inventory
     catch --trace:
       with-timeout FLUSH-CAP:
-        flush-telemetry_ bucket id gw
+        now-us := clock-us
+        policy := load-forward-policy bucket
+        due := {:}
+        ["print", "log", "telemetry"].do: | s/string |
+          if stream-due policy[s] --now-us=now-us --last-us=last-ship[s]:
+            due[s] = true
+            last-ship[s] = now-us
+        flush-telemetry_ bucket id gw --due=due
     sleep REPORT-INTERVAL
 
 /**
@@ -483,6 +491,15 @@ Records a supervisor-originated watchdog lifecycle line at the given $level via
 log-watchdog-event_ text/string --level/int=log.WARN-LEVEL -> none:
   log.log level text
 
+// Maps an enriched wire entry to its policy stream key, or null for the always-deliver
+// subset (panic). metric → "telemetry", print → "print", log → "log".
+stream-of-entry_ entry/Map -> string?:
+  kind := entry.get "kind"
+  if kind == "metric": return "telemetry"
+  if kind == "print": return "print"
+  if kind == "log": return "log"
+  return null   // panic → no stream gate
+
 /**
 Drains the telemetry rings (a client call to the spawned provider) and ships the
   subset the resolved forwarding policy makes eligible as a JSONL "data?id=" WRQ.
@@ -490,8 +507,11 @@ The rings are always drained (bounded RAM); only policy-eligible entries ship, a
   the FATAL/panic must-deliver subset always does. The radio is brought up only when
   something is eligible — an all-off node stays dark. Best-effort: any failure is
   traced and the node still proceeds to sleep.
+The optional $due map is the always-on per-stream cadence gate: when non-null, an
+  entry whose stream key is absent from $due is held back this window (panic and any
+  non-stream entry always pass). Deep-sleep passes no $due and coalesces every wake.
 */
-flush-telemetry_ bucket/storage.Bucket id/string gw/GatewayConfig -> none:
+flush-telemetry_ bucket/storage.Bucket id/string gw/GatewayConfig --due/Map?=null -> none:
   catch --trace:
     tclient := TelemetryServiceClient
     tclient.open
@@ -501,7 +521,10 @@ flush-telemetry_ bucket/storage.Bucket id/string gw/GatewayConfig -> none:
     finally:
       tclient.close
     policy := load-forward-policy bucket
-    shippable := entries.filter: should-ship it policy
+    shippable := entries.filter: | e/Map |
+      s := stream-of-entry_ e
+      cadence-ok := (due == null) or (s == null) or (due.contains s)
+      (should-ship e policy) and cadence-ok
     if shippable.is-empty: return
     body := build-data-body shippable
     gw-client := (WifiTransport --host=gw.host --port=gw.port).connect

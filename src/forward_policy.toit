@@ -93,3 +93,15 @@ load-forward-policy bucket/storage.Bucket -> Map:
 /** Persists the resolved $policy to $bucket. */
 save-forward-policy bucket/storage.Bucket policy/Map -> none:
   bucket[FORWARD-KEY] = policy
+
+/**
+Whether an always-on stream is due to forward this window. A stream with no
+  "every_s" key coalesces with the report window (always due). With "every_s" set,
+  it is due once that many seconds have elapsed since $last-us (a $last-us of 0 means
+  "never shipped" → due). Deep-sleep does not call this; it coalesces every wake.
+*/
+stream-due stream/Map --now-us/int --last-us/int -> bool:
+  every := stream.get "every_s"
+  if every is not int: return true
+  if last-us <= 0: return true
+  return (now-us - last-us) >= (every * 1_000_000)
