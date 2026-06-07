@@ -27,6 +27,7 @@ import .telemetry_service show TelemetryServiceClient TelemetryServiceProvider
 import .trace_service show TraceServiceProvider
 import .telemetry_codec show build-data-body
 import .config_store show load-config save-config set-config
+import .forward_policy show resolve-forward-policy load-forward-policy save-forward-policy should-ship
 import .control_service show ControlServiceProvider
 import .watchdog_service show WatchdogServiceProvider
 import .gateway_config show GatewayConfig resolve-gateway-config KEY-GROUP
@@ -78,7 +79,6 @@ REPORT-INTERVAL ::= Duration --s=REPORT-INTERVAL-S
 BUCKET-NAME ::= "porta"
 INVENTORY-KEY ::= "inventory"
 POLL-INTERVAL-KEY ::= "poll_interval_s"
-CONSOLE-KEY ::= "console_forward"
 POWER-MODE-KEY ::= "power_mode"
 POWER-MODE-DEEP-SLEEP ::= "deep-sleep"
 POWER-MODE-ALWAYS-ON ::= "always-on"
@@ -149,9 +149,10 @@ main:
     else:
       print "supervisor: run-once payload(s) finished; proceeding to sleep"
 
-  // Ship telemetry produced this wake (after payloads ran), if forwarding is on.
-  // This opens a second TFTP connection every wake the flag is on (not only poll wakes).
-  if (bucket.get CONSOLE-KEY --if-absent=: false): flush-telemetry_ id gw
+  // Drain the rings and ship whatever the resolved forwarding policy makes eligible
+  // (always the FATAL/panic must-deliver subset). flush-telemetry_ early-returns
+  // before radio bring-up when nothing is eligible, so an all-off node stays dark.
+  flush-telemetry_ bucket id gw
 
   print "supervisor: deep-sleeping for $(poll-interval-s)s"
   esp32.deep-sleep (Duration --s=poll-interval-s)
@@ -207,10 +208,10 @@ poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string poll-inte
         poll-interval-s = command.interval-s
         bucket[POLL-INTERVAL-KEY] = poll-interval-s
         print "supervisor: poll interval now $(poll-interval-s)s"
-      else if command.is-set-console:
-        on := command.args.get "on" --if-absent=: false
-        bucket[CONSOLE-KEY] = on
-        print "supervisor: console-forward now $on"
+      else if command.is-set-forward:
+        policy := resolve-forward-policy command.args
+        save-forward-policy bucket policy
+        print "supervisor: forward policy updated"
       else if command.is-set-power-mode:
         mode := command.mode
         bucket[POWER-MODE-KEY] = mode
@@ -341,7 +342,7 @@ run-always-on bucket/storage.Bucket inventory/Inventory id/string poll-interval-
     sweep-watchdog wd managed inventory
     catch --trace:
       with-timeout FLUSH-CAP:
-        if (bucket.get CONSOLE-KEY --if-absent=: false): flush-telemetry_ id gw
+        flush-telemetry_ bucket id gw
     sleep REPORT-INTERVAL
 
 /**
@@ -483,11 +484,14 @@ log-watchdog-event_ text/string --level/int=log.WARN-LEVEL -> none:
   log.log level text
 
 /**
-Drains the telemetry buffer (a client call to the spawned provider) and, if any
-  entries accrued this wake, ships them as a JSONL "data?id=" WRQ. Best-effort:
-  any failure is traced and the node still deep-sleeps.
+Drains the telemetry rings (a client call to the spawned provider) and ships the
+  subset the resolved forwarding policy makes eligible as a JSONL "data?id=" WRQ.
+The rings are always drained (bounded RAM); only policy-eligible entries ship, and
+  the FATAL/panic must-deliver subset always does. The radio is brought up only when
+  something is eligible — an all-off node stays dark. Best-effort: any failure is
+  traced and the node still proceeds to sleep.
 */
-flush-telemetry_ id/string gw/GatewayConfig -> none:
+flush-telemetry_ bucket/storage.Bucket id/string gw/GatewayConfig -> none:
   catch --trace:
     tclient := TelemetryServiceClient
     tclient.open
@@ -496,11 +500,13 @@ flush-telemetry_ id/string gw/GatewayConfig -> none:
       entries = tclient.drain
     finally:
       tclient.close
-    if entries.is-empty: return
-    body := build-data-body entries
+    policy := load-forward-policy bucket
+    shippable := entries.filter: should-ship it policy
+    if shippable.is-empty: return
+    body := build-data-body shippable
     gw-client := (WifiTransport --host=gw.host --port=gw.port).connect
     try:
       gw-client.put "data?id=$id" body
-      print "supervisor: shipped $(entries.size) telemetry entr(ies)"
+      print "supervisor: shipped $(shippable.size) telemetry entr(ies)"
     finally:
       gw-client.close
