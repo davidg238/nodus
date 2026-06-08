@@ -54,6 +54,32 @@ which never returns:
     - `flush-telemetry_` if console-forward is on
     - `sleep REPORT-INTERVAL`
 
+### Two axes: container lifecycle vs node power-mode
+
+`nodus run` carries two settings that are easy to conflate — both bound "how long
+things run" — but they sit at different scopes and travel by different mechanisms:
+
+- **`--lifecycle` (`run-once` | `run-loop`) — per *container*.** A property of the deployed app, baked into the image spec (`deploy.ContainerSpec.Lifecycle`) and recorded in inventory as the Artemis-compatible `lifecycle` field; containers on one node may differ. `run-once` = start, complete the one job, done. `run-loop` = a daemon the supervisor keeps alive (`wd.track` + `sweep-watchdog` restart).
+- **`--power-mode` (`deep-sleep` | `always-on`) — per *node*.** A property of the whole board, applied by a *separate* `set-power-mode` command (→ NVS `power_mode`), not part of any deploy, and optional (omit = leave unchanged). It selects the keeper's duty cycle — Path A vs Path B above.
+
+They are orthogonal but practically coupled, and **nothing enforces the pairing** —
+`start-installed` runs every installed app regardless of lifecycle. But a `run-loop`
+container is only *kept* running by the **always-on** loop's `reconcile-managed_` +
+`sweep-watchdog` (Path B). Under `deep-sleep` the node powers down each cycle, which
+kills the container; it is relaunched fresh next wake with no carried state and no
+watchdog restart — a 5–20 s slice per duty cycle, not a continuous, supervised daemon.
+
+| Container lifecycle | Node power-mode | Pairing |
+|---|---|---|
+| `run-once` | `deep-sleep` | ✅ wake → run one-shot → report → sleep (the default duty cycle) |
+| `run-loop` | `always-on` | ✅ daemon kept alive + watchdog-restarted by the always-on sweep |
+| `run-loop` | `deep-sleep` | ⚠️ starts, but deep-sleep kills it each cycle → relaunched each wake (5–20 s slice), unsupervised, no carried state — not continuous |
+| `run-once` | `always-on` | ✅ valid but wasteful — the node stays awake after the task finishes |
+
+Why two flags: lifecycle is per-app (baked into the image you ship, so containers
+can differ); power-mode is one node-wide setting, sent only to change the board's
+duty cycle.
+
 ## 2. Module responsibilities
 
 | Module | Responsibility |
