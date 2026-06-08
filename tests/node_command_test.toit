@@ -34,12 +34,11 @@ main:
   apply-to-goal goal stop-svc
   expect-structural-equals {:} goal
 
-  // set-poll-interval does not touch the goal; it exposes its interval.
-  spi := NodeCommand.decode "{\"verb\":\"set-poll-interval\",\"interval\":5}".to-byte-array
-  expect spi.is-set-poll
-  expect-equals 5 spi.interval-s
-  apply-to-goal goal spi
-  expect-structural-equals {:} goal
+  // set-mode does not touch the goal; it exposes mode + its args map.
+  sm := NodeCommand.decode "{\"verb\":\"set-mode\",\"mode\":\"deep-sleep\",\"max_awake_s\":20,\"max_asleep_s\":300}".to-byte-array
+  expect sm.is-set-mode
+  expect-equals "deep-sleep" sm.mode
+  expect-equals 300 sm.args["max_asleep_s"]
 
   // set decodes with typed value; it is NOT applied to the goal-app map.
   set-cmd := NodeCommand.decode (json.encode {"verb": "set", "app": "thermostat", "key": "target-c", "value": 21.5})
@@ -52,17 +51,17 @@ main:
   apply-to-goal goal set-cmd      // set is a no-op on the goal plane
   expect goal.is-empty
 
-  // set-power-mode does not touch the goal; it exposes its mode.
-  spm := NodeCommand.decode "{\"verb\":\"set-power-mode\",\"mode\":\"always-on\"}".to-byte-array
-  expect spm.is-set-power-mode
-  expect-equals "always-on" spm.mode
+  // set-name carries the node's new name.
+  sn := NodeCommand.decode "{\"verb\":\"set-name\",\"name\":\"door\"}".to-byte-array
+  expect sn.is-set-name
+  expect-equals "door" sn.name
 
   // reboot is an argument-less node-control verb; it is a no-op on the goal plane.
   reboot := NodeCommand.decode "{\"verb\":\"reboot\"}".to-byte-array
   expect reboot.is-reboot
   expect-equals "reboot" reboot.verb
-  expect-not reboot.is-set-power-mode
-  expect-not reboot.is-set-poll
+  expect-not reboot.is-set-mode
+  expect-not reboot.is-set-name
   goal = {:}
   apply-to-goal goal reboot          // reboot is a no-op on the goal plane
   expect goal.is-empty
@@ -80,7 +79,7 @@ main:
   expect-equals true (fwd.args["log"]["on"])
   expect-equals "warn" (fwd.args["log"]["level"])
   expect-equals true (fwd.args["telemetry"]["on"])
-  expect-not fwd.is-set-poll
+  expect-not fwd.is-set-mode
   goal = {:}
   apply-to-goal goal fwd          // set-forward is a no-op on the goal plane
   expect goal.is-empty

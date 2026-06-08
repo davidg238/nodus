@@ -1,0 +1,52 @@
+// tests/node_config_test.toit — pure config logic: awake-window resolver,
+// set-mode validation, node_config echo builder.
+import expect show *
+import nodus.node_config show *
+
+main:
+  test-resolve-awake-windows
+  test-validate-set-mode
+  test-build-node-config
+
+test-resolve-awake-windows:
+  // Unprovisioned (nulls) → today's defaults.
+  d := resolve-awake-windows null null
+  expect-equals 5 d.min-s
+  expect-equals 20 d.max-s
+  // Provisioned values pass through.
+  p := resolve-awake-windows 3 30
+  expect-equals 3 p.min-s
+  expect-equals 30 p.max-s
+  // Floor never exceeds the ceiling: a too-large min is clamped down.
+  c := resolve-awake-windows 50 10
+  expect-equals 10 c.min-s
+  expect-equals 10 c.max-s
+
+test-validate-set-mode:
+  // always-on: mode only, always valid.
+  expect-null (validate-set-mode {"mode": "always-on"})
+  // deep-sleep: requires positive max_awake_s + max_asleep_s.
+  expect-null (validate-set-mode {"mode": "deep-sleep", "max_awake_s": 20, "max_asleep_s": 300})
+  // optional min_awake_s, must be <= max_awake_s.
+  expect-null (validate-set-mode {"mode": "deep-sleep", "min_awake_s": 5, "max_awake_s": 20, "max_asleep_s": 300})
+  expect-not-null (validate-set-mode {"mode": "deep-sleep", "min_awake_s": 25, "max_awake_s": 20, "max_asleep_s": 300})
+  expect-not-null (validate-set-mode {"mode": "deep-sleep", "max_awake_s": 0, "max_asleep_s": 300})
+  expect-not-null (validate-set-mode {"mode": "deep-sleep", "max_awake_s": 20})  // missing max_asleep_s
+  expect-not-null (validate-set-mode {"mode": "deep-sleep", "max_asleep_s": 300})  // missing max_awake_s
+  expect-not-null (validate-set-mode {"mode": "turbo"})  // unknown mode
+
+test-build-node-config:
+  ds := build-node-config --mode="deep-sleep" --poll-interval-s=300 --min-awake-s=5 --max-awake-s=20 --name="door"
+  expect-equals "deep-sleep" ds["mode"]
+  expect-equals 5 ds["min_awake_s"]
+  expect-equals 20 ds["max_awake_s"]
+  expect-equals 300 ds["max_asleep_s"]   // cadence echoed as max_asleep_s
+  expect-not (ds.contains "poll_interval_s")
+  expect-equals "door" ds["name"]
+
+  ao := build-node-config --mode="always-on" --poll-interval-s=60 --min-awake-s=5 --max-awake-s=20 --name=null
+  expect-equals "always-on" ao["mode"]
+  expect-equals 60 ao["poll_interval_s"]
+  expect-not (ao.contains "max_asleep_s")
+  expect-not (ao.contains "max_awake_s")
+  expect-not (ao.contains "name")        // unnamed → key omitted
