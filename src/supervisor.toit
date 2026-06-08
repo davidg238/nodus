@@ -193,6 +193,9 @@ save-inventory bucket/storage.Bucket inventory/Inventory -> none:
 Connects, drains the command queue applying each command to a goal seeded from the
   current inventory, reconciles (fetch new/changed images, remove dropped apps),
   reports observed state, and returns the (possibly updated) poll interval.
+Passing `--cold` marks a cold boot (empty inventory); the node includes its effective-config
+  echo (`node_config`) in the report on a cold boot or after a config-changing command
+  (set-mode, set-name), and omits it on steady-state wakes.
 */
 poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string poll-interval-s/int store/ScheduleStore gw/GatewayConfig --cold/bool -> int:
   print "supervisor: polling $gw.host:$gw.port as id=$id"
@@ -223,7 +226,7 @@ poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string poll-inte
           apply-set-mode bucket command.args
           poll-interval-s = bucket.get POLL-INTERVAL-KEY --if-absent=: poll-interval-s
           config-changed = true
-          print "supervisor: mode set to $(command.mode)"
+          print "supervisor: mode set to $(command.args["mode"])"
       else if command.is-set-name:
         apply-set-name bucket command.name
         config-changed = true
