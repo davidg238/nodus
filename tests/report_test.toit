@@ -6,6 +6,7 @@ import nodus.inventory show Inventory InstalledApp
 import nodus.triggers show Triggers
 
 main:
+  test-node-config-echo
   app := InstalledApp
       --name="blink"
       --id=(uuid.Uuid #[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
@@ -15,7 +16,7 @@ main:
       --runlevel=3
   inv := Inventory {"blink": app}
 
-  body := build-report inv --uptime-us=1_000_000 --wakes=7 --reset="watchdog" --reset-code=6 --report-interval=60
+  body := build-report inv --uptime-us=1_000_000 --wakes=7 --reset="watchdog" --reset-code=6
   obj := json.decode body
   expect-equals 999 obj["apps"]["blink"]["crc"]
   expect-equals 3 obj["apps"]["blink"]["runlevel"]
@@ -25,9 +26,9 @@ main:
   // health.reset is the neutral category; health.reset_code the raw esp32 code (6 = task-watchdog).
   expect-equals "watchdog" obj["health"]["reset"]
   expect-equals 6 obj["health"]["reset_code"]
-  // health.report_interval is the effective check-in cadence the gateway uses for its gauge.
-  expect (obj["health"].contains "report_interval")
-  expect-equals 60 obj["health"]["report_interval"]
+  // report_interval retired from health; node_config omitted unless explicitly built.
+  expect-not (obj["health"].contains "report_interval")
+  expect-not (obj.contains "node_config")
   expect-structural-equals {:} obj["config"]
 
   // The report carries the firmware identity (chip + sdk) as non-empty strings.
@@ -38,13 +39,14 @@ main:
   expect (obj["sdk"] is string and obj["sdk"].size > 0)
 
   // An empty inventory still produces a well-formed report; a normal power-on boot.
-  empty := build-report Inventory.empty --uptime-us=5 --wakes=1 --reset="power-on" --reset-code=1 --report-interval=30
+  empty := build-report Inventory.empty --uptime-us=5 --wakes=1 --reset="power-on" --reset-code=1
   empty-obj := json.decode empty
   expect-structural-equals {:} empty-obj["apps"]
   expect-equals "power-on" empty-obj["health"]["reset"]
   expect-equals 1 empty-obj["health"]["reset_code"]
-  // A deep-sleep node reports its poll-interval as the effective cadence.
-  expect-equals 30 empty-obj["health"]["report_interval"]
+  // report_interval retired from health; node_config omitted unless explicitly built.
+  expect-not (empty-obj["health"].contains "report_interval")
+  expect-not (empty-obj.contains "node_config")
 
   // The report carries the applied per-app config blob verbatim.
   with-config := build-report inv
@@ -53,7 +55,6 @@ main:
       --wakes=3
       --reset="power-on"
       --reset-code=1
-      --report-interval=60
   cfg := (json.decode with-config)["config"]
   expect-equals 21.5 cfg["blink"]["target"]
   expect-equals "heat" cfg["blink"]["mode"]
@@ -63,6 +64,13 @@ main:
 
   // The report echoes each app's declared lifecycle (parallel to runlevel).
   vin-app := InstalledApp --name="vin" --id=(uuid.Uuid.uuid5 "" "vin") --size=1 --crc=2 --triggers=(Triggers --boot) --runlevel=3 --lifecycle="run-loop"
-  vin-body := build-report (Inventory {"vin": vin-app}) --uptime-us=0 --wakes=1 --reset="deep-sleep" --reset-code=8 --report-interval=60
+  vin-body := build-report (Inventory {"vin": vin-app}) --uptime-us=0 --wakes=1 --reset="deep-sleep" --reset-code=8
   decoded := json.decode vin-body
   expect-equals "run-loop" decoded["apps"]["vin"]["lifecycle"]
+
+test-node-config-echo:
+  inv := Inventory.empty
+  cfg := {"mode": "always-on", "poll_interval_s": 60, "name": "vin"}
+  body := build-report inv --uptime-us=0 --wakes=1 --reset="power-on" --reset-code=1 --node-config=cfg
+  obj := json.decode body
+  expect-structural-equals cfg obj["node_config"]
