@@ -1,0 +1,107 @@
+// nodus/src/node_config.toit — the node's owned configuration surface: canonical NVS
+// keys, the awake-window resolver, atomic set-mode validate/apply, set-name apply,
+// and the effective-config echo builder. All logic here is pure (takes plain values
+// / a Bucket) so it is host-testable; the supervisor wires it in.
+import system.storage
+
+// --- Canonical NVS keys (the flash bucket the supervisor opens). ---
+/** NVS key: the node's active power mode ("deep-sleep" or "always-on"). */
+POWER-MODE-KEY    ::= "power_mode"
+/** NVS key: canonical control-plane cadence in seconds. For deep-sleep this IS the sleep duration. */
+POLL-INTERVAL-KEY ::= "poll_interval_s"
+/** NVS key: deep-sleep awake settle floor in seconds. */
+MIN-AWAKE-KEY     ::= "min_awake_s"
+/** NVS key: deep-sleep awake ceiling in seconds. */
+MAX-AWAKE-KEY     ::= "max_awake_s"
+/** NVS key: human-readable node name. */
+NAME-KEY          ::= "name"
+
+/** Power mode value: node wakes, polls, then deep-sleeps. */
+POWER-MODE-DEEP-SLEEP ::= "deep-sleep"
+/** Power mode value: node stays awake and polls on a fixed interval. */
+POWER-MODE-ALWAYS-ON  ::= "always-on"
+
+/** Default awake settle floor (seconds) used when $MIN-AWAKE-KEY is unprovisioned. */
+DEFAULT-MIN-AWAKE-S ::= 5
+/** Default awake ceiling (seconds) used when $MAX-AWAKE-KEY is unprovisioned. */
+DEFAULT-MAX-AWAKE-S ::= 20
+
+/** The resolved deep-sleep awake window: a $min-s settle floor and a $max-s cap. */
+class AwakeWindows:
+  min-s/int
+  max-s/int
+  constructor .min-s .max-s:
+
+/**
+Resolves the deep-sleep awake windows from optionally-absent NVS values.
+
+$min-raw/$max-raw are the stored knobs (null when unprovisioned → today's
+  defaults). The floor is clamped to never exceed the ceiling.
+*/
+resolve-awake-windows min-raw/int? max-raw/int? -> AwakeWindows:
+  min-s := min-raw != null ? min-raw : DEFAULT-MIN-AWAKE-S
+  max-s := max-raw != null ? max-raw : DEFAULT-MAX-AWAKE-S
+  if min-s > max-s: min-s = max-s
+  return AwakeWindows min-s max-s
+
+/**
+Validates a $args map for the atomic `set-mode` command. Returns null when the
+  whole command is acceptable, else a human-readable rejection reason.
+
+Atomic: a deep-sleep command is accepted only if every required field is present
+  and valid, so the node never half-applies.
+*/
+validate-set-mode args/Map -> string?:
+  mode := args.get "mode"
+  if mode == POWER-MODE-ALWAYS-ON: return null  // No settable knobs in v1.
+  if mode != POWER-MODE-DEEP-SLEEP: return "unknown mode: $mode"
+  max-asleep := args.get "max_asleep_s"
+  if max-asleep is not int or max-asleep <= 0: return "max_asleep_s must be a positive int"
+  max-awake := args.get "max_awake_s"
+  if max-awake is not int or max-awake <= 0: return "max_awake_s must be a positive int"
+  min-awake := args.get "min_awake_s"
+  if min-awake != null:
+    if min-awake is not int or min-awake <= 0: return "min_awake_s must be a positive int"
+    if min-awake > max-awake: return "min_awake_s must be <= max_awake_s"
+  return null
+
+/**
+Applies a validated $args `set-mode` to $bucket (NVS).
+
+Precondition: `validate-set-mode args == null`. A deep-sleep node's cadence is
+  its max_asleep_s, stored canonically under $POLL-INTERVAL-KEY.
+*/
+apply-set-mode bucket/storage.Bucket args/Map -> none:
+  mode := args["mode"]
+  bucket[POWER-MODE-KEY] = mode
+  if mode == POWER-MODE-DEEP-SLEEP:
+    bucket[MAX-AWAKE-KEY] = args["max_awake_s"]
+    bucket[POLL-INTERVAL-KEY] = args["max_asleep_s"]
+    min-awake := args.get "min_awake_s"
+    if min-awake != null: bucket[MIN-AWAKE-KEY] = min-awake
+  // always-on: poll_interval_s stays fixed (reported, not settable in v1).
+
+/** Applies a `set-name` $name to $bucket (NVS). */
+apply-set-name bucket/storage.Bucket name/string -> none:
+  bucket[NAME-KEY] = name
+
+/**
+Builds the effective-config echo block for the report.
+
+Per-mode schema: a deep-sleep node echoes its awake windows and `max_asleep_s`;
+  an always-on node echoes `poll_interval_s`. $name is omitted when null (unnamed
+  node). $poll-interval-s is the canonical cadence from NVS ($POLL-INTERVAL-KEY).
+*/
+build-node-config --mode/string --poll-interval-s/int --min-awake-s/int --max-awake-s/int --name/string? -> Map:
+  cfg/Map := ?
+  if mode == POWER-MODE-ALWAYS-ON:
+    cfg = {"mode": mode, "poll_interval_s": poll-interval-s}
+  else:
+    cfg = {
+      "mode": mode,
+      "min_awake_s": min-awake-s,
+      "max_awake_s": max-awake-s,
+      "max_asleep_s": poll-interval-s,
+    }
+  if name != null: cfg["name"] = name
+  return cfg
