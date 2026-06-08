@@ -228,9 +228,12 @@ poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string poll-inte
           config-changed = true
           print "supervisor: mode set to $(command.args["mode"])"
       else if command.is-set-name:
-        apply-set-name bucket command.name
-        config-changed = true
-        print "supervisor: name set to $(command.name)"
+        if command.name == null:
+          print "supervisor: rejected set-name (missing name)"
+        else:
+          apply-set-name bucket command.name
+          config-changed = true
+          print "supervisor: name set to $(command.name)"
       else if command.is-set-forward:
         policy := resolve-forward-policy command.args
         save-forward-policy bucket policy
@@ -273,9 +276,10 @@ poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string poll-inte
     node-config/Map? := null
     if cold or config-changed:
       windows := resolve-awake-windows (bucket.get MIN-AWAKE-KEY --if-absent=: null) (bucket.get MAX-AWAKE-KEY --if-absent=: null)
+      cadence-s := power-mode == POWER-MODE-ALWAYS-ON ? REPORT-INTERVAL-S : poll-interval-s
       node-config = build-node-config
           --mode=power-mode
-          --poll-interval-s=poll-interval-s
+          --poll-interval-s=cadence-s
           --min-awake-s=windows.min-s
           --max-awake-s=windows.max-s
           --name=(bucket.get NAME-KEY --if-absent=: null)
