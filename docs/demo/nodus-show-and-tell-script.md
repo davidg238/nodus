@@ -59,11 +59,26 @@ the chip, ships it over TFTP, and the supervisor hot-starts it — no reboot.
 always-on air-quality sensor from the porta video — that's where those PM2.5
 readings were coming from."
 
-**[3:05 — SCREEN: repo topology — nodus beside porta, one arrow labelled UDP/TFTP]**
+**[3:05 — SCREEN: full-screen this repo-topology slide]**
 "Topology: nodus is a *separate repo* from porta. They only ever talk over UDP and
 TFTP — neither imports the other. nodus owns the firmware and the dev tooling —
 flash, run, monitor, decode; porta owns the protocol and the fleet view. It's
 pinned to one SDK, classic ESP32, pre-1.0, a hobby project."
+
+```
+  dev box                        gateway                    node
+  ───────                        ───────                    ────
+  nodus CLI ───── HTTP :6970 ───▶ porta ◀──── UDP :6969 ───▶ ESP32
+  flash · run ·                  Go + SQLite                 supervisor
+  monitor · decode               + htmx + HTTP API           ("the keeper")
+       │                                                     + Toit containers
+       └─────────── USB flash (firmware + config) ──────────────▶
+
+  porta ⇄ node planes:   commands ↓   ·   images ↓ (TFTP)   ·   telemetry ↑
+
+  Two repos — nodus (firmware src/ + dev tool) and porta (gateway) —
+  never import each other; coupled only over the wire.
+```
 
 **[3:25 — SCREEN: back to the board checking in / the decoded trace still up]**
 "That's it. What I mostly want to know: is anyone else rolling their own Toit node
