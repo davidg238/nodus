@@ -6,15 +6,15 @@ import system.storage
 
 // --- Canonical NVS keys (the flash bucket the supervisor opens). ---
 /** NVS key: the node's active power mode ("deep-sleep" or "always-on"). */
-POWER-MODE-KEY    ::= "power_mode"
+POWER-MODE-KEY ::= "power_mode"
 /** NVS key: canonical control-plane cadence in seconds. For deep-sleep this IS the sleep duration. */
-POLL-INTERVAL-KEY ::= "poll_interval_s"
+POLL-INTERVAL-KEY ::= "poll_interval_s"   // canonical control-plane cadence
 /** NVS key: deep-sleep awake settle floor in seconds. */
-MIN-AWAKE-KEY     ::= "min_awake_s"
+MIN-AWAKE-KEY ::= "min_awake_s"
 /** NVS key: deep-sleep awake ceiling in seconds. */
-MAX-AWAKE-KEY     ::= "max_awake_s"
+MAX-AWAKE-KEY ::= "max_awake_s"
 /** NVS key: human-readable node name. */
-NAME-KEY          ::= "name"
+NAME-KEY ::= "name"
 
 /** Power mode value: node wakes, polls, then deep-sleeps. */
 POWER-MODE-DEEP-SLEEP ::= "deep-sleep"
@@ -27,7 +27,7 @@ DEFAULT-MIN-AWAKE-S ::= 5
 DEFAULT-MAX-AWAKE-S ::= 20
 
 /** The resolved deep-sleep awake window: a $min-s settle floor and a $max-s cap. */
-class AwakeWindows:
+class AwakeWindow:
   min-s/int
   max-s/int
   constructor .min-s .max-s:
@@ -38,11 +38,11 @@ Resolves the deep-sleep awake windows from optionally-absent NVS values.
 $min-raw/$max-raw are the stored knobs (null when unprovisioned → today's
   defaults). The floor is clamped to never exceed the ceiling.
 */
-resolve-awake-windows min-raw/int? max-raw/int? -> AwakeWindows:
+resolve-awake-windows min-raw/int? max-raw/int? -> AwakeWindow:
   min-s := min-raw != null ? min-raw : DEFAULT-MIN-AWAKE-S
   max-s := max-raw != null ? max-raw : DEFAULT-MAX-AWAKE-S
   if min-s > max-s: min-s = max-s
-  return AwakeWindows min-s max-s
+  return AwakeWindow min-s max-s
 
 /**
 Validates a $args map for the atomic `set-mode` command. Returns null when the
@@ -70,6 +70,8 @@ Applies a validated $args `set-mode` to $bucket (NVS).
 
 Precondition: `validate-set-mode args == null`. A deep-sleep node's cadence is
   its max_asleep_s, stored canonically under $POLL-INTERVAL-KEY.
+  Switching to always-on leaves any prior deep-sleep keys (`min_awake_s`/`max_awake_s`)
+  in NVS; this is harmless because the supervisor branches solely on `power_mode`.
 */
 apply-set-mode bucket/storage.Bucket args/Map -> none:
   mode := args["mode"]

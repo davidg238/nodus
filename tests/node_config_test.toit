@@ -32,6 +32,7 @@ test-validate-set-mode:
   expect-not-null (validate-set-mode {"mode": "deep-sleep", "min_awake_s": 25, "max_awake_s": 20, "max_asleep_s": 300})
   expect-not-null (validate-set-mode {"mode": "deep-sleep", "max_awake_s": 0, "max_asleep_s": 300})
   expect-not-null (validate-set-mode {"mode": "deep-sleep", "max_awake_s": 20})  // missing max_asleep_s
+  expect-not-null (validate-set-mode {"mode": "deep-sleep", "max_asleep_s": 300})  // missing max_awake_s
   expect-not-null (validate-set-mode {"mode": "turbo"})  // unknown mode
 
 test-build-node-config:
