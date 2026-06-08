@@ -13,6 +13,7 @@ import system.containers
 import .goal_state show GoalState LIFECYCLE-RUN-ONCE
 import .inventory show Inventory InstalledApp
 import .node_command show NodeCommand apply-to-goal
+import .node_config show *
 import .node_id show mac-to-id
 import .report show build-report
 import .reset_category show reset-for-report
@@ -38,10 +39,6 @@ import .clock_sync show needs-sync
 
 /** Fallback poll cadence (seconds) before the node has been told otherwise. */
 DEFAULT-POLL-S ::= 30
-/** How long to stay awake observing started payloads before sleeping. */
-OBSERVE ::= Duration --s=5
-/** Upper bound on how long the supervisor waits for run-once payloads before sleeping. */
-MAX-AWAKE ::= Duration --s=20
 
 /**
 A commanded `reboot` powers down for this brief interval and wakes via a full reboot.
@@ -82,10 +79,6 @@ REPORT-INTERVAL ::= Duration --s=REPORT-INTERVAL-S
 /** NVS bucket + keys for persistent node-local state. */
 BUCKET-NAME ::= "porta"
 INVENTORY-KEY ::= "inventory"
-POLL-INTERVAL-KEY ::= "poll_interval_s"
-POWER-MODE-KEY ::= "power_mode"
-POWER-MODE-DEEP-SLEEP ::= "deep-sleep"
-POWER-MODE-ALWAYS-ON ::= "always-on"
 // One-shot marker for a gateway-commanded reboot. Written before the reboot deep-sleep,
 // read+cleared on the next report so that wake is attributed reset="software" (see
 // poll-and-reconcile). The SDK has no SW-reset primitive, so the marker is how the node
@@ -133,7 +126,7 @@ main:
   if poll-due:
     // Never strand the node awake on a transient failure: trace and still sleep.
     catch --trace:
-      poll-interval-s = poll-and-reconcile bucket inventory id poll-interval-s store gw
+      poll-interval-s = poll-and-reconcile bucket inventory id poll-interval-s store gw --cold=cold
       store.last-poll-us = now
 
   power-mode := bucket.get POWER-MODE-KEY --if-absent=: POWER-MODE-DEEP-SLEEP
@@ -144,18 +137,18 @@ main:
   // --- deep-sleep mode (default, unchanged below) ---
   run-once-handles := start-installed inventory
 
+  windows := resolve-awake-windows (bucket.get MIN-AWAKE-KEY --if-absent=: null) (bucket.get MAX-AWAKE-KEY --if-absent=: null)
   if run-once-handles.is-empty:
-    // No run-once payloads to await: preserve the M1-verified deep-sleep timing.
-    print "supervisor: observing for $OBSERVE"
-    sleep OBSERVE
+    // No run-once payloads to await: settle for the provisioned floor.
+    print "supervisor: observing for $(windows.min-s)s"
+    sleep (Duration --s=windows.min-s)
   else:
-    print "supervisor: waiting on $(run-once-handles.size) run-once payload(s) (cap $MAX-AWAKE)"
+    print "supervisor: waiting on $(run-once-handles.size) run-once payload(s) (cap $(windows.max-s)s)"
     e := catch:
-      with-timeout MAX-AWAKE:
+      with-timeout (Duration --s=windows.max-s):
         run-once-handles.do: | c/containers.Container | c.wait
     if e:
-      // Graceful, local, no reboot. (Northbound cap-health reporting is a follow-up.)
-      print "supervisor: payload cap hit after $MAX-AWAKE ($e) — proceeding to sleep"
+      print "supervisor: payload cap hit after $(windows.max-s)s ($e) — proceeding to sleep"
     else:
       print "supervisor: run-once payload(s) finished; proceeding to sleep"
 
@@ -201,7 +194,7 @@ Connects, drains the command queue applying each command to a goal seeded from t
   current inventory, reconciles (fetch new/changed images, remove dropped apps),
   reports observed state, and returns the (possibly updated) poll interval.
 */
-poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string poll-interval-s/int store/ScheduleStore gw/GatewayConfig -> int:
+poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string poll-interval-s/int store/ScheduleStore gw/GatewayConfig --cold/bool -> int:
   print "supervisor: polling $gw.host:$gw.port as id=$id"
   client/GatewayClient := (WifiTransport --host=gw.host --port=gw.port).connect
   try:
@@ -210,6 +203,7 @@ poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string poll-inte
     sync-clock_
     goal-map := inventory.to-goal-map
     reboot-requested := false
+    config-changed := false
     // Drain: each "commands" RRQ returns the oldest undelivered command, or a
     // zero-byte body when the queue is exhausted.
     while true:
@@ -221,18 +215,23 @@ poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string poll-inte
         // re-fires after the node returns). Deferred: apply after the report below.
         reboot-requested = true
         print "supervisor: reboot requested"
-      else if command.is-set-poll:
-        poll-interval-s = command.interval-s
-        bucket[POLL-INTERVAL-KEY] = poll-interval-s
-        print "supervisor: poll interval now $(poll-interval-s)s"
+      else if command.is-set-mode:
+        err := validate-set-mode command.args
+        if err != null:
+          print "supervisor: rejected set-mode ($err)"
+        else:
+          apply-set-mode bucket command.args
+          poll-interval-s = bucket.get POLL-INTERVAL-KEY --if-absent=: poll-interval-s
+          config-changed = true
+          print "supervisor: mode set to $(command.mode)"
+      else if command.is-set-name:
+        apply-set-name bucket command.name
+        config-changed = true
+        print "supervisor: name set to $(command.name)"
       else if command.is-set-forward:
         policy := resolve-forward-policy command.args
         save-forward-policy bucket policy
         print "supervisor: forward policy updated"
-      else if command.is-set-power-mode:
-        mode := command.mode
-        bucket[POWER-MODE-KEY] = mode
-        print "supervisor: power mode now $mode"
       else if command.is-set:
         config := load-config bucket
         set-config config command.app command.config-key command.config-value
@@ -267,11 +266,17 @@ poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string poll-inte
     // reset_code stays 8/deep-sleep, so reset and reset_code deliberately disagree).
     reboot-attributed := bucket.get REBOOT-COMMANDED-KEY --if-absent=: false
     reset := reset-for-report reset-code --reboot-commanded=reboot-attributed
-    // Effective check-in cadence: always-on reports every REPORT-INTERVAL-S; deep-sleep
-    // reports once per poll-interval. poll-interval-s is this wake's reconciled value.
     power-mode := bucket.get POWER-MODE-KEY --if-absent=: POWER-MODE-DEEP-SLEEP
-    report-interval := power-mode == POWER-MODE-ALWAYS-ON ? REPORT-INTERVAL-S : poll-interval-s
-    body := build-report inventory --config=(load-config bucket) --uptime-us=clock-us --wakes=store.wakes --reset=reset --reset-code=reset-code --report-interval=report-interval
+    node-config/Map? := null
+    if cold or config-changed:
+      windows := resolve-awake-windows (bucket.get MIN-AWAKE-KEY --if-absent=: null) (bucket.get MAX-AWAKE-KEY --if-absent=: null)
+      node-config = build-node-config
+          --mode=power-mode
+          --poll-interval-s=poll-interval-s
+          --min-awake-s=windows.min-s
+          --max-awake-s=windows.max-s
+          --name=(bucket.get NAME-KEY --if-absent=: null)
+    body := build-report inventory --config=(load-config bucket) --uptime-us=clock-us --wakes=store.wakes --reset=reset --reset-code=reset-code --node-config=node-config
     client.put "report?id=$id" body
     print "supervisor: reported $(inventory.apps.size) app(s)"
     // Clear the one-shot marker only after the report carrying "software" has landed, so a
@@ -374,7 +379,7 @@ run-always-on bucket/storage.Bucket inventory/Inventory id/string poll-interval-
     esp32.watchdog-reset
     catch --trace:
       with-timeout POLL-CAP:
-        poll-interval-s = poll-and-reconcile bucket inventory id poll-interval-s store gw
+        poll-interval-s = poll-and-reconcile bucket inventory id poll-interval-s store gw --cold=false
         store.last-poll-us = clock-us
     // Apply the reconcile's lifecycle deltas now (not at the next boot): hot-start newly
     // installed run-loop payloads and stop ones removed from inventory.
