@@ -70,7 +70,7 @@ main:
 
 test-node-config-echo:
   inv := Inventory.empty
-  cfg := {"mode": "always-on", "poll_interval_s": 60, "name": "vin"}
+  cfg := {"mode": "always-on", "loop_sleep_s": 60, "name": "vin"}
   body := build-report inv --uptime-us=0 --wakes=1 --reset="power-on" --reset-code=1 --node-config=cfg
   obj := json.decode body
   expect-structural-equals cfg obj["node_config"]

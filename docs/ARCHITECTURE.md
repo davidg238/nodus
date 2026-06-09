@@ -40,19 +40,19 @@ The poll itself is `poll-and-reconcile` (`supervisor.toit:184`):
 
 ### Path B — always-on (run-loop)
 
-When NVS `power_mode == "always-on"`, `main` calls `run-always-on` (`supervisor.toit:312`),
+When NVS `mode == "always-on"`, `main` calls `run-always-on` (`supervisor.toit:312`),
 which never returns:
 
 12. **HW watchdog** — `esp32.watchdog-init --ms=WD-TIMEOUT-MS` (a *derived* timeout: sum of per-step caps + margin; fed once per loop).
 13. **Hold the link** — `net.open` once for the loop's lifetime (per-window `TFTPClient.open/close` only adjusts the refcount; no WiFi re-association).
 14. **Install the watchdog provider in this process**; **start + `wd.track`** all run-loop ("managed") payloads (`start-installed-managed`, `supervisor.toit:294`).
-15. **The loop**, one window per `REPORT-INTERVAL` (60 s):
+15. **The loop**, one window per `LOOP-SLEEP` (60 s):
     - `esp32.watchdog-reset` (feed HW watchdog)
     - `poll-and-reconcile` under `with-timeout POLL-CAP`
     - `reconcile-managed_` (`supervisor.toit:358`) — converge managed payloads with inventory *this window* (no reboot-to-apply gap): stop+untrack removed, hot-start+track newly-installed, hot-swap payloads whose image id changed (stop stale → start new with fresh budget → uninstall old)
     - `sweep-watchdog` (`supervisor.toit:416`) — restart overdue managed payloads (bounded by the restart cap), announce newly-abandoned ones once; forward causes via `log-watchdog-event_`
     - `flush-telemetry_` if console-forward is on
-    - `sleep REPORT-INTERVAL`
+    - `sleep LOOP-SLEEP`
 
 ### Two axes: container lifecycle vs node power-mode
 
@@ -114,7 +114,7 @@ duty cycle.
 - **Panic / trace.** `TraceServiceProvider` registers as the system trace handler; every uncaught trace is buffered as `kind:"panic"` (base64) and survives buffer eviction. The gateway decodes it; `nodus panic` / `nodus monitor` symbolicate via `jag decode`.
 - **Reset attribution.** `esp32.reset-reason` is mapped onto porta's neutral vocabulary (all watchdog variants + CPU-lockup → `watchdog`; power-glitch → `brownout`). A gateway-commanded `reboot` deep-sleeps to restart (no SW-reset primitive in this SDK), so the one-shot `reboot_commanded` NVS marker (written before, cleared after the next report) overrides the category to `software`. The raw `reset_code` is carried alongside and deliberately disagrees (category = attribution, code = mechanism).
 - **Goal reconciliation.** commands → goal → reconcile → inventory mutations. `node_command` mutates a goal map seeded from `inventory.to-goal-map`; that becomes a `GoalState`; `inventory.reconcile` diffs desired (goal) vs installed (inventory) into to-fetch/to-remove. Inventory is the persisted truth; the goal is the transient per-wake target.
-- **NVS persistence.** All node-local state lives in the `"porta"` flash bucket: `inventory`, `poll_interval_s`, `console_forward`, `power_mode`, `reboot_commanded`, and the `config` blob. RTC user memory separately holds last-poll + wake count across deep-sleep.
+- **NVS persistence.** All node-local state lives in the `"porta"` flash bucket: `inventory`, `max_asleep_s`, `min_awake_s`, `max_awake_s`, `console_forward`, `mode`, `name`, `reboot_commanded`, and the `config` blob. RTC user memory separately holds last-poll + wake count across deep-sleep.
 
 ## 4. Relationship to the porta gateway
 

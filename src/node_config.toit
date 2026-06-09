@@ -6,9 +6,9 @@ import system.storage
 
 // --- Canonical NVS keys (the flash bucket the supervisor opens). ---
 /** NVS key: the node's active power mode ("deep-sleep" or "always-on"). */
-POWER-MODE-KEY ::= "power_mode"
-/** NVS key: canonical control-plane cadence in seconds. For deep-sleep this IS the sleep duration. */
-POLL-INTERVAL-KEY ::= "poll_interval_s"   // canonical control-plane cadence
+MODE-KEY ::= "mode"
+/** NVS key: deep-sleep cadence = how long it sleeps, in seconds. */
+MAX-ASLEEP-KEY ::= "max_asleep_s"   // deep-sleep cadence = sleep duration
 /** NVS key: deep-sleep awake settle floor in seconds. */
 MIN-AWAKE-KEY ::= "min_awake_s"
 /** NVS key: deep-sleep awake ceiling in seconds. */
@@ -69,19 +69,19 @@ validate-set-mode args/Map -> string?:
 Applies a validated $args `set-mode` to $bucket (NVS).
 
 Precondition: `validate-set-mode args == null`. A deep-sleep node's cadence is
-  its max_asleep_s, stored canonically under $POLL-INTERVAL-KEY.
+  its max_asleep_s, stored canonically under $MAX-ASLEEP-KEY.
   Switching to always-on leaves any prior deep-sleep keys (`min_awake_s`/`max_awake_s`)
-  in NVS; this is harmless because the supervisor branches solely on `power_mode`.
+  in NVS; this is harmless because the supervisor branches solely on `mode`.
 */
 apply-set-mode bucket/storage.Bucket args/Map -> none:
   mode := args["mode"]
-  bucket[POWER-MODE-KEY] = mode
+  bucket[MODE-KEY] = mode
   if mode == POWER-MODE-DEEP-SLEEP:
     bucket[MAX-AWAKE-KEY] = args["max_awake_s"]
-    bucket[POLL-INTERVAL-KEY] = args["max_asleep_s"]
+    bucket[MAX-ASLEEP-KEY] = args["max_asleep_s"]
     min-awake := args.get "min_awake_s"
     if min-awake != null: bucket[MIN-AWAKE-KEY] = min-awake
-  // always-on: poll_interval_s stays fixed (reported, not settable in v1).
+  // always-on: loop sleep is the LOOP-SLEEP-S const (reported, not settable in v1).
 
 /** Applies a `set-name` $name to $bucket (NVS). */
 apply-set-name bucket/storage.Bucket name/string -> none:
@@ -91,19 +91,20 @@ apply-set-name bucket/storage.Bucket name/string -> none:
 Builds the effective-config echo block for the report.
 
 Per-mode schema: a deep-sleep node echoes its awake windows and `max_asleep_s`;
-  an always-on node echoes `poll_interval_s`. $name is omitted when null (unnamed
-  node). $poll-interval-s is the canonical cadence from NVS ($POLL-INTERVAL-KEY).
+  an always-on node echoes `loop_sleep_s`. $name is omitted when null (unnamed
+  node). $cadence-s is the value to echo — a deep-sleep node's max_asleep_s (from
+  NVS $MAX-ASLEEP-KEY) or an always-on node's loop_sleep_s (the LOOP-SLEEP-S const).
 */
-build-node-config --mode/string --poll-interval-s/int --min-awake-s/int --max-awake-s/int --name/string? -> Map:
+build-node-config --mode/string --cadence-s/int --min-awake-s/int --max-awake-s/int --name/string? -> Map:
   cfg/Map := ?
   if mode == POWER-MODE-ALWAYS-ON:
-    cfg = {"mode": mode, "poll_interval_s": poll-interval-s}
+    cfg = {"mode": mode, "loop_sleep_s": cadence-s}
   else:
     cfg = {
       "mode": mode,
       "min_awake_s": min-awake-s,
       "max_awake_s": max-awake-s,
-      "max_asleep_s": poll-interval-s,
+      "max_asleep_s": cadence-s,
     }
   if name != null: cfg["name"] = name
   return cfg

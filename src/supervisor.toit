@@ -37,8 +37,8 @@ import .gateway_config show GatewayConfig resolve-gateway-config KEY-GROUP
 import .wake_arm show WakeArm resolve-wake-arm
 import .clock_sync show needs-sync
 
-/** Fallback poll cadence (seconds) before the node has been told otherwise. */
-DEFAULT-POLL-S ::= 30
+/** Fallback deep-sleep cadence (seconds) before the node has been told otherwise. */
+DEFAULT-MAX-ASLEEP-S ::= 30
 
 /**
 A commanded `reboot` powers down for this brief interval and wakes via a full reboot.
@@ -50,8 +50,8 @@ A commanded `reboot` powers down for this brief interval and wakes via a full re
 */
 REBOOT-DELAY ::= Duration --ms=250
 
-/** Always-on northbound window cadence. */
-REPORT-INTERVAL-S ::= 60
+/** Always-on loop sleep: the `sleep` leg at the end of each northbound window (seconds). */
+LOOP-SLEEP-S ::= 60
 /**
 Per-step graceful caps inside the always-on loop (seconds).
   LINK-CAP-S is not used as a per-window timeout (Approach A holds net.open); it pads
@@ -70,11 +70,11 @@ Derived: the HW watchdog is fed once per loop iteration, so its timeout must exc
   the longest legitimate gap between feeds — a full window's sleep plus every per-step
   cap (including a single payload stop) — plus margin. Never a magic number.
 */
-WD-TIMEOUT-MS ::= (REPORT-INTERVAL-S + LINK-CAP-S + POLL-CAP-S + STOP-CAP-S + FLUSH-CAP-S + WD-MARGIN-S) * 1000
+WD-TIMEOUT-MS ::= (LOOP-SLEEP-S + LINK-CAP-S + POLL-CAP-S + STOP-CAP-S + FLUSH-CAP-S + WD-MARGIN-S) * 1000
 POLL-CAP ::= Duration --s=POLL-CAP-S
 STOP-CAP ::= Duration --s=STOP-CAP-S
 FLUSH-CAP ::= Duration --s=FLUSH-CAP-S
-REPORT-INTERVAL ::= Duration --s=REPORT-INTERVAL-S
+LOOP-SLEEP ::= Duration --s=LOOP-SLEEP-S
 
 /** NVS bucket + keys for persistent node-local state. */
 BUCKET-NAME ::= "porta"
@@ -103,14 +103,14 @@ main:
   id := mac-to-id esp32.mac-address
   bucket := storage.Bucket.open --flash BUCKET-NAME
   inventory := load-inventory bucket
-  poll-interval-s := bucket.get POLL-INTERVAL-KEY --if-absent=: DEFAULT-POLL-S
+  max-asleep-s := bucket.get MAX-ASLEEP-KEY --if-absent=: DEFAULT-MAX-ASLEEP-S
 
   // Resolve the provisioned gateway address before any bring-up. Without it the node
   // cannot poll, so it just sleeps (strict, no compiled fallback) until provisioned.
   gw := read-gateway-config
   if gw == null:
-    print "supervisor: gateway address not provisioned (firmware.config[\"$KEY-GROUP\"]) — bake it via build-envelope.sh / nodus flash; sleeping for $(poll-interval-s)s"
-    esp32.deep-sleep (Duration --s=poll-interval-s)
+    print "supervisor: gateway address not provisioned (firmware.config[\"$KEY-GROUP\"]) — bake it via build-envelope.sh / nodus flash; sleeping for $(max-asleep-s)s"
+    esp32.deep-sleep (Duration --s=max-asleep-s)
     return
 
   store := ScheduleStore (storage.Bucket.open --ram "porta/schedule")
@@ -122,16 +122,16 @@ main:
 
   // Poll on cold boot (empty inventory) or once the poll interval has elapsed.
   cold := inventory.apps.is-empty
-  poll-due := cold or (now - store.last-poll-us) >= (poll-interval-s * 1_000_000)
+  poll-due := cold or (now - store.last-poll-us) >= (max-asleep-s * 1_000_000)
   if poll-due:
     // Never strand the node awake on a transient failure: trace and still sleep.
     catch --trace:
-      poll-interval-s = poll-and-reconcile bucket inventory id poll-interval-s store gw --cold=cold
+      max-asleep-s = poll-and-reconcile bucket inventory id max-asleep-s store gw --cold=cold
       store.last-poll-us = now
 
-  power-mode := bucket.get POWER-MODE-KEY --if-absent=: POWER-MODE-DEEP-SLEEP
+  power-mode := bucket.get MODE-KEY --if-absent=: POWER-MODE-DEEP-SLEEP
   if power-mode == POWER-MODE-ALWAYS-ON:
-    run-always-on bucket inventory id poll-interval-s store gw
+    run-always-on bucket inventory id max-asleep-s store gw
     return   // unreachable: the always-on loop never returns
 
   // --- deep-sleep mode (default, unchanged below) ---
@@ -161,8 +161,8 @@ main:
   // the observe window must arm for OPEN, not the level read at wake).
   arm-wakeups inventory
 
-  print "supervisor: deep-sleeping for $(poll-interval-s)s"
-  esp32.deep-sleep (Duration --s=poll-interval-s)
+  print "supervisor: deep-sleeping for $(max-asleep-s)s"
+  esp32.deep-sleep (Duration --s=max-asleep-s)
 
 /**
 Reads the provisioned gateway address from the `porta` firmware-config group, or null
@@ -197,7 +197,7 @@ Passing `--cold` marks a cold boot (empty inventory); the node includes its effe
   echo (`node_config`) in the report on a cold boot or after a config-changing command
   (set-mode, set-name), and omits it on steady-state wakes.
 */
-poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string poll-interval-s/int store/ScheduleStore gw/GatewayConfig --cold/bool -> int:
+poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string max-asleep-s/int store/ScheduleStore gw/GatewayConfig --cold/bool -> int:
   print "supervisor: polling $gw.host:$gw.port as id=$id"
   client/GatewayClient := (WifiTransport --host=gw.host --port=gw.port).connect
   try:
@@ -224,7 +224,7 @@ poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string poll-inte
           print "supervisor: rejected set-mode ($err)"
         else:
           apply-set-mode bucket command.args
-          poll-interval-s = bucket.get POLL-INTERVAL-KEY --if-absent=: poll-interval-s
+          max-asleep-s = bucket.get MAX-ASLEEP-KEY --if-absent=: max-asleep-s
           config-changed = true
           print "supervisor: mode set to $(command.args["mode"])"
       else if command.is-set-name:
@@ -272,14 +272,14 @@ poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string poll-inte
     // reset_code stays 8/deep-sleep, so reset and reset_code deliberately disagree).
     reboot-attributed := bucket.get REBOOT-COMMANDED-KEY --if-absent=: false
     reset := reset-for-report reset-code --reboot-commanded=reboot-attributed
-    power-mode := bucket.get POWER-MODE-KEY --if-absent=: POWER-MODE-DEEP-SLEEP
+    power-mode := bucket.get MODE-KEY --if-absent=: POWER-MODE-DEEP-SLEEP
     node-config/Map? := null
     if cold or config-changed:
       windows := resolve-awake-windows (bucket.get MIN-AWAKE-KEY --if-absent=: null) (bucket.get MAX-AWAKE-KEY --if-absent=: null)
-      cadence-s := power-mode == POWER-MODE-ALWAYS-ON ? REPORT-INTERVAL-S : poll-interval-s
+      cadence-s := power-mode == POWER-MODE-ALWAYS-ON ? LOOP-SLEEP-S : max-asleep-s
       node-config = build-node-config
           --mode=power-mode
-          --poll-interval-s=cadence-s
+          --cadence-s=cadence-s
           --min-awake-s=windows.min-s
           --max-awake-s=windows.max-s
           --name=(bucket.get NAME-KEY --if-absent=: null)
@@ -300,7 +300,7 @@ poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string poll-inte
       bucket[REBOOT-COMMANDED-KEY] = true
       print "supervisor: rebooting (commanded by gateway)"
       esp32.deep-sleep REBOOT-DELAY
-    return poll-interval-s
+    return max-asleep-s
   finally:
     client.close
 
@@ -362,11 +362,11 @@ start-installed-managed inventory/Inventory -> Map:
 /**
 Always-on supervisor: never deep-sleeps. Brings the link up once, starts payloads,
   installs the WatchdogService provider in THIS process (so it holds the Container
-  handles to restart), then loops one supervised northbound window per REPORT-INTERVAL.
+  handles to restart), then loops one supervised northbound window per LOOP-SLEEP.
   The HW watchdog is fed each iteration as the whole-process backstop; every blocking
   call is capped with with-timeout so a slow gateway degrades into the next window.
 */
-run-always-on bucket/storage.Bucket inventory/Inventory id/string poll-interval-s/int store/ScheduleStore gw/GatewayConfig -> none:
+run-always-on bucket/storage.Bucket inventory/Inventory id/string max-asleep-s/int store/ScheduleStore gw/GatewayConfig -> none:
   print "supervisor: ALWAYS-ON (wd timeout $(WD-TIMEOUT-MS)ms)"
   esp32.watchdog-init --ms=WD-TIMEOUT-MS
   // Persistent link (Approach A): hold one network reference for the loop's lifetime.
@@ -386,7 +386,7 @@ run-always-on bucket/storage.Bucket inventory/Inventory id/string poll-interval-
     esp32.watchdog-reset
     catch --trace:
       with-timeout POLL-CAP:
-        poll-interval-s = poll-and-reconcile bucket inventory id poll-interval-s store gw --cold=false
+        max-asleep-s = poll-and-reconcile bucket inventory id max-asleep-s store gw --cold=false
         store.last-poll-us = clock-us
     // Apply the reconcile's lifecycle deltas now (not at the next boot): hot-start newly
     // installed run-loop payloads and stop ones removed from inventory.
@@ -406,7 +406,7 @@ run-always-on bucket/storage.Bucket inventory/Inventory id/string poll-interval-
             due[s] = true
             last-ship[s] = now-us
         flush-telemetry_ bucket id gw --due=due
-    sleep REPORT-INTERVAL
+    sleep LOOP-SLEEP
 
 /**
 Converges the running run-loop ("managed") payloads with the inventory after a reconcile,

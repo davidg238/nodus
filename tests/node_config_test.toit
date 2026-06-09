@@ -36,17 +36,17 @@ test-validate-set-mode:
   expect-not-null (validate-set-mode {"mode": "turbo"})  // unknown mode
 
 test-build-node-config:
-  ds := build-node-config --mode="deep-sleep" --poll-interval-s=300 --min-awake-s=5 --max-awake-s=20 --name="door"
+  ds := build-node-config --mode="deep-sleep" --cadence-s=300 --min-awake-s=5 --max-awake-s=20 --name="door"
   expect-equals "deep-sleep" ds["mode"]
   expect-equals 5 ds["min_awake_s"]
   expect-equals 20 ds["max_awake_s"]
   expect-equals 300 ds["max_asleep_s"]   // cadence echoed as max_asleep_s
-  expect-not (ds.contains "poll_interval_s")
+  expect-not (ds.contains "loop_sleep_s")
   expect-equals "door" ds["name"]
 
-  ao := build-node-config --mode="always-on" --poll-interval-s=60 --min-awake-s=5 --max-awake-s=20 --name=null
+  ao := build-node-config --mode="always-on" --cadence-s=60 --min-awake-s=5 --max-awake-s=20 --name=null
   expect-equals "always-on" ao["mode"]
-  expect-equals 60 ao["poll_interval_s"]
+  expect-equals 60 ao["loop_sleep_s"]
   expect-not (ao.contains "max_asleep_s")
   expect-not (ao.contains "max_awake_s")
   expect-not (ao.contains "name")        // unnamed → key omitted

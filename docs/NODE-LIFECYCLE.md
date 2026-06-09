@@ -2,7 +2,7 @@
 
 How a `nodus` node executes, annotated with the time bounds that govern it and
 the config variables that set them. One supervisor (`src/supervisor.toit`) runs
-**both** modes; `power_mode` (NVS) selects which path `main` takes.
+**both** modes; `mode` (NVS) selects which path `main` takes.
 
 - **deep-sleep** — `main` runs once per wake, then deep-sleeps. The reboot *is* the loop.
 - **always-on (run-loop)** — `main` boots once and never returns; an in-process loop polls + supervises forever.
@@ -10,28 +10,35 @@ the config variables that set them. One supervisor (`src/supervisor.toit`) runs
 > For a **side-by-side** comparison of the two modes (stacked timelines + aligned
 > execution flows), see [`node-lifecycle-2.md`](node-lifecycle-2.md).
 
-> Naming discipline: the **control-plane cadence** (how often a node checks in
-> with the gateway — fetch commands + PUT report) is `poll_interval_s` in both
-> modes. The data plane (telemetry) has its own separate cadence (`every_s`,
-> set via `set-forward`) and is never folded into these knobs.
+> Naming discipline: a node's **control-plane cadence** (how often it checks in —
+> fetch commands + PUT report) *is how long it sleeps between check-ins*:
+> `max_asleep_s` in deep-sleep, `loop_sleep_s` in always-on. The data plane
+> (telemetry) has its own separate cadence (`every_s`, set via `set-forward`) and
+> is never folded into these knobs.
 
 ---
 
 ## Configuration variables
 
-Everything the two diagrams reference. NVS keys live in the `"porta"` flash
-bucket (`src/node_config.toit`); the node echoes the mode-relevant subset back to
-the gateway as the `node_config` block **on cold boot + on any config change**.
+Everything the two diagrams reference. Names are aligned, so the **wire field ==
+NVS key** for everything stored — the columns differ only where a value genuinely
+isn't persisted. The one such case is `loop_sleep_s`: the always-on loop sleep is
+a compile-time const (`LOOP-SLEEP-S` = 60), not stored, so it rides the wire but
+has no NVS key. Symbol convention: a `*-KEY` const holds the NVS key *string*
+(`MAX-ASLEEP-KEY ::= "max_asleep_s"`); a `DEFAULT-*` const holds a fallback
+*value*. NVS-key symbols + awake-window defaults live in `src/node_config.toit`;
+`DEFAULT-MAX-ASLEEP-S` + the always-on const live in `src/supervisor.toit`. The
+node echoes the mode-relevant subset back to the gateway **on cold boot + on any
+config change**.
 
-| Variable (wire / NVS key) | Internal symbol | Layer | Meaning | Default | Set by |
+| Wire field | NVS key | Internal symbol(s) | Meaning | Default | Set by |
 |---|---|---|---|---|---|
-| `power_mode` | `POWER-MODE-KEY` | NVS | `"deep-sleep"` \| `"always-on"` | `deep-sleep` | `set-mode` |
-| `min_awake_s` | `MIN-AWAKE-KEY` / `DEFAULT-MIN-AWAKE-S` | NVS | deep-sleep awake **floor** (settle window) | `5` | `set-mode` |
-| `max_awake_s` | `MAX-AWAKE-KEY` / `DEFAULT-MAX-AWAKE-S` | NVS | deep-sleep awake **ceiling** (payload-wait cap) | `20` | `set-mode` |
-| `max_asleep_s` | *(stored as `poll_interval_s`)* | NVS | deep-sleep cadence = how long it sleeps | — | `set-mode` |
-| `poll_interval_s` | `POLL-INTERVAL-KEY` / `DEFAULT-POLL-S` | NVS | canonical control-plane cadence | `30` | `set-mode` (deep-sleep); fixed in always-on |
-| *(always-on cadence)* | `REPORT-INTERVAL-S` → **rename pending** `ALWAYS-ON-POLL-S` | internal const | always-on loop period | `60` | not settable (v1) |
-| `name` | `NAME-KEY` | NVS | node display name | *(unset)* | `set-name` |
+| `mode` | `"mode"` | `MODE-KEY` (key); fallback const `POWER-MODE-DEEP-SLEEP` | `"deep-sleep"` \| `"always-on"` | `deep-sleep` | `set-mode` |
+| `min_awake_s` | `"min_awake_s"` | `MIN-AWAKE-KEY` (key) · `DEFAULT-MIN-AWAKE-S` (default) | deep-sleep awake **floor** (settle window) | `5` | `set-mode` |
+| `max_awake_s` | `"max_awake_s"` | `MAX-AWAKE-KEY` (key) · `DEFAULT-MAX-AWAKE-S` (default) | deep-sleep awake **ceiling** (payload-wait cap) | `20` | `set-mode` |
+| `max_asleep_s` | `"max_asleep_s"` | `MAX-ASLEEP-KEY` (key) · `DEFAULT-MAX-ASLEEP-S` (default, `supervisor.toit`) | deep-sleep cadence = how long it sleeps | `30` | `set-mode` |
+| `loop_sleep_s` *(always-on echo)* | — *(not stored — const)* | `LOOP-SLEEP-S` (value=60) · `LOOP-SLEEP` (Duration) | always-on loop **sleep** leg (`sleep LOOP-SLEEP`; full period ≈ work + this) | `60` | not settable (v1) |
+| `name` | `"name"` | `NAME-KEY` (key; `null` when unset) | node display name | *(unset)* | `set-name` |
 
 Invariant enforced by `validate-set-mode` (atomic — whole command accepted or rejected):
 **`0 < min_awake_s ≤ max_awake_s`** and **`max_asleep_s > 0`**.
@@ -49,7 +56,7 @@ Always-on graceful caps (seconds, `src/supervisor.toit` constants; bound the loo
 
 ---
 
-## Deep-sleep mode  (`power_mode = "deep-sleep"`)
+## Deep-sleep mode  (`mode = "deep-sleep"`)
 
 Duty-cycled: awake just long enough to check in and service events, then asleep.
 Two things can wake it — the **duty timer** (poll the gateway) or an **early
@@ -63,10 +70,10 @@ deep-sleep) makes that call.
    wake                                   deep-sleep                              wake
     │                                          │                                   │
     ▼                                          ▼                                   ▼
-    ├─────────────── AWAKE ───────────────────┼──────────────── ASLEEP ───────────┤
+    ├─────────────── AWAKE ────────────────────┼──────────────── ASLEEP ───────────┤
     │                                          │                                   │
-    │  min_awake_s ≤ awake ≤ max_awake_s       │            max_asleep_s            │
-    │     5s floor       20s ceiling           │       (= NVS poll_interval_s)      │
+    │  min_awake_s ≤ awake ≤ max_awake_s       │            max_asleep_s           │
+    │     5s floor       20s ceiling           │         (NVS; default 30s)        │
     │                                          │                                   │
     └◄──── short: settle / run payloads ──────►┘◄──── the long, battery-saving leg ►┘
 
@@ -81,14 +88,14 @@ deep-sleep) makes that call.
  wake (full reboot from deep-sleep; cause = wakeup-cause)
    │
  identify: mac→id, open NVS, load inventory,                   ~instant
- read poll_interval_s
+ read max_asleep_s
    │
- gateway provisioned?  ──no──►  deep-sleep(poll_interval_s) ───────────────────► (re-wake)
+ gateway provisioned?  ──no──►  deep-sleep(max_asleep_s) ───────────────────► (re-wake)
    │ yes
  spawn telemetry provider                                      sleep 200ms (let it register)
    │
  ┌─ poll-due?  =  cold(empty inventory)  OR                    gate, no wait
- │   (now − last-poll) ≥ poll_interval_s ─────────────┐
+ │   (now − last-poll) ≥ max_asleep_s ────────────────┐
  │ yes                                          no (early GPIO/event wake)
  │   │                                                │
  │  poll-and-reconcile:                                │   (gateway poll SKIPPED —
@@ -99,7 +106,7 @@ deep-sleep) makes that call.
  │   │                                                 │
  └───┴──────────────────────┬──────────────────────────┘
                             │
- power_mode == always-on? ──yes──►  run-always-on()  (never returns — see below)
+ mode == always-on? ──yes──►  run-always-on()  (never returns — see below)
    │ no
  start run-once payloads
    │
@@ -115,7 +122,7 @@ deep-sleep) makes that call.
    │
  arm GPIO wakes (from settled post-window pin levels)            ~instant
    │
- esp32.deep-sleep(poll_interval_s)  ───────────────────────────► next wake
+ esp32.deep-sleep(max_asleep_s)  ───────────────────────────► next wake
 ```
 
 **Why two awake bounds?** `min_awake_s` is a *floor* — when there's nothing to
@@ -127,7 +134,7 @@ the ceiling (`resolve-awake-windows`).
 
 ---
 
-## Always-on (run-loop) mode  (`power_mode = "always-on"`)
+## Always-on (run-loop) mode  (`mode = "always-on"`)
 
 Mains-powered. Boots once, holds the WiFi link open, and loops a supervised
 "northbound window" forever. A hardware watchdog fed once per loop is the
@@ -140,16 +147,16 @@ whole-process backstop.
     │                │                       │   │                   │
     ▼                ▼                       ▼   ▼                   ▼
     ├── setup ──┬────┼── work ──┬── sleep ───┼───┼── work ──┬─ sleep ┼─ ⋯ forever
-    │           │    │  ≤POLL-CAP│  poll_     │   │          │ poll_  │
-    │           │    │  +FLUSH-  │  interval_s│   │          │ interval_s
+    │           │    │  ≤POLL-CAP│  loop_     │   │          │ loop_  │
+    │           │    │  +FLUSH-  │  sleep_s   │   │          │ sleep_s
     │           │    │  CAP      │  (60s)     │   │          │ (60s)  │
     │           │
     │  net.open (persistent link), watchdog-init(WD-TIMEOUT-MS=165s),
     │  install WatchdogService, start run-loop payloads, arm wakes
     │
-    └◄── window period = work(≤ POLL-CAP + FLUSH-CAP)  +  poll_interval_s ──►
+    └◄── window period = work(≤ POLL-CAP + FLUSH-CAP)  +  loop_sleep_s ──►
                                                           (the always-on cadence:
-                                                           REPORT-INTERVAL-S, 60s)
+                                                           LOOP-SLEEP-S, 60s)
 ```
 
 ### Execution flow (`run-always-on` — never returns)
@@ -162,7 +169,7 @@ whole-process backstop.
  install WatchdogService provider (holds payload handles)
  start run-loop payloads (managed) · arm GPIO wakes · track
    │
- ╔══ loop forever ════════════════════════════════════════╗
+ ╔══ loop forever ═════════════════════════════════════════╗
  ║  watchdog-reset (feed the HW watchdog)                  ║   resets the 165s budget
  ║    │                                                    ║
  ║  with-timeout POLL-CAP:                                 ║   ≤ POLL-CAP (30s)
@@ -175,20 +182,20 @@ whole-process backstop.
  ║    │                                                    ║
  ║  with-timeout FLUSH-CAP:                                ║   ≤ FLUSH-CAP (20s)
  ║    per-stream telemetry flush, gated by every_s         ║   (data-plane cadence,
- ║    (print / log / telemetry — independent of poll)      ║    NOT poll_interval_s)
+ ║    (print / log / telemetry — independent of poll)      ║    NOT loop_sleep_s)
  ║    │                                                    ║
- ║  sleep poll_interval_s  ────────────────────────────────╫─► (REPORT-INTERVAL-S, 60s;
- ╚═════════════════════════════════════════════════════════╝    rename pending ALWAYS-ON-POLL-S)
+ ║  sleep loop_sleep_s  ───────────────────────────────────╫─► (LOOP-SLEEP-S const, 60s)
+ ╚═════════════════════════════════════════════════════════╝
 ```
 
 **Watchdog budget is derived, not magic.** The watchdog is fed once per loop, so
 its timeout must exceed the longest legitimate gap between feeds — a full window
-sleep (`poll_interval_s`) plus every per-step cap plus margin:
-`WD-TIMEOUT-MS = (REPORT-INTERVAL-S + LINK-CAP-S + POLL-CAP-S + STOP-CAP-S + FLUSH-CAP-S + WD-MARGIN-S) × 1000`.
+sleep (`loop_sleep_s`) plus every per-step cap plus margin:
+`WD-TIMEOUT-MS = (LOOP-SLEEP-S + LINK-CAP-S + POLL-CAP-S + STOP-CAP-S + FLUSH-CAP-S + WD-MARGIN-S) × 1000`.
 If you raise the always-on cadence or any cap, this recomputes automatically.
 
 **Control plane vs data plane.** Every loop the node *polls* (fetch commands +
-report) once per `poll_interval_s`. Telemetry *ships* on its own `every_s`
+report) once per `loop_sleep_s`. Telemetry *ships* on its own `every_s`
 schedule inside the same loop — a node can be telemetry-silent for hours while
 still checking in every 60s. Liveness must key off the poll cadence, never the
 telemetry cadence.
@@ -202,7 +209,7 @@ it sees in the `node_config` echo:
 
 ```
  offline  =  k × cadence            k = 3   (tolerates 2 missed check-ins)
- cadence  =  deep-sleep ? max_asleep_s : poll_interval_s
+ cadence  =  deep-sleep ? max_asleep_s : loop_sleep_s
 
    always-on  (60s)        → offline ≈ 180s   (3 min)
    deep-sleep max_asleep_s=900 → offline ≈ 2700s  (45 min)

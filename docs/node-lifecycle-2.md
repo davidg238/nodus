@@ -3,7 +3,7 @@
 A companion to [`NODE-LIFECYCLE.md`](NODE-LIFECYCLE.md) that puts the two
 power modes **next to each other** instead of one after the other, so the
 shared spine and the real differences are readable at a glance. One
-supervisor (`src/supervisor.toit`) runs both; `power_mode` (NVS) picks the path.
+supervisor (`src/supervisor.toit`) runs both; `mode` (NVS) picks the path.
 
 > Wide view — these diagrams are ~95 columns; best read full-width (e.g. 2560px).
 > For the authoritative per-mode detail, time bounds, and config table, see
@@ -26,7 +26,7 @@ The shape is the point: deep-sleep is *mostly off*, always-on is *mostly working
               ▼        ▼              ▼                                                   ▼
  DEEP-SLEEP   ├─ AWAKE ┴──── ≤20s ────┤▒▒▒▒▒▒▒ DEEP-SLEEP · power off ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒┤  ↺ reboot
               │ reboot→identify→poll  │        CPU + radio OFF — the battery-saving leg   │
-              └ check-in ONCE ────────┘        cadence = max_asleep_s (= poll_interval_s)
+              └ check-in ONCE ────────┘        cadence = max_asleep_s
 
               t=0                                   ~50s        60s
               │                                       │          │
@@ -45,18 +45,18 @@ and just re-enters the loop.
 ## 2 · Shared prologue, then the fork
 
 Every boot runs `main()` first — *both* modes. Identify, first check-in, then
-`power_mode` decides whether `main` keeps going (deep-sleep) or calls
+`mode` decides whether `main` keeps going (deep-sleep) or calls
 `run-always-on()` and never comes back.
 
 ```
 ┌───────────────────────────────────────────────────────────────────────────────────────────────┐
 │  main()  —  runs on EVERY boot, in BOTH modes                                                 │
-│    identify: mac→id · open NVS · load inventory · read poll_interval_s                        │
+│    identify: mac→id · open NVS · load inventory · read max_asleep_s                           │
 │    spawn telemetry provider  (200ms settle)                                                   │
 │    poll-due?  → poll-and-reconcile   (first check-in + node_config echo)                      │
 └───────────────────────────────────────────────────────────────────────────────────────────────┘
                                                 │
-                                          power_mode ?
+                                             mode ?
                     deep-sleep ◄────────────────┴────────────────► always-on
                          │                                       │
                 stay in main()                       run-always-on()  (never returns)
@@ -92,7 +92,7 @@ payload running?                               ≠ ╔═ loop forever ═══
 flush telemetry (must-deliver subset)          ≡ ║ with-timeout FLUSH-CAP (20s): tele flush
                                                ┃ ║   gated by every_s  (data-plane cadence)
 arm GPIO wakes (settled pin levels)            ┃ ║
-esp32.deep-sleep(poll_interval_s)              ≠ ║ sleep poll_interval_s  (60s)
+esp32.deep-sleep(max_asleep_s)                 ≠ ║ sleep loop_sleep_s  (60s)
        ── POWER OFF ──                         ≠ ║       ── LINK STAYS OPEN ──
 ↺ next wake = FULL REBOOT                      → ╚═ ↺ loop (in-process — no reboot) ════
    (the reboot IS the loop)                    ┃
@@ -108,12 +108,12 @@ esp32.deep-sleep(poll_interval_s)              ≠ ║ sleep poll_interval_s  (6
 | **setup cost** | paid EVERY wake (identify, NVS, inventory) | paid ONCE at boot |
 | **WiFi link** | opened + torn down each wake | `net.open` held for the whole run |
 | **check-in** | once per wake, in `main` prologue | every loop, `with-timeout POLL-CAP` |
-| **power between** | `esp32.deep-sleep` — CPU+radio OFF | `sleep poll_interval_s` — link stays up |
+| **power between** | `esp32.deep-sleep` — CPU+radio OFF | `sleep loop_sleep_s` — link stays up |
 | **watchdog** | none (reboot is the backstop) | HW watchdog, fed once/loop (`WD-TIMEOUT-MS=165s`) |
 | **payloads** | `run-once`, awaited `min..max_awake_s` | `run-loop` managed, hot-start / sweep |
-| **cadence knob** | `max_asleep_s` (= NVS `poll_interval_s`) | `poll_interval_s` (`ALWAYS-ON-POLL-S`, 60s, fixed v1) |
+| **cadence knob** | `max_asleep_s` (NVS) | `loop_sleep_s` (`LOOP-SLEEP-S`, 60s, fixed v1) |
 | **wake source** | duty timer OR early GPIO/event | n/a (always awake) |
-| **liveness** | `offline = 3 × max_asleep_s` | `offline = 3 × poll_interval_s` (≈180s) |
+| **liveness** | `offline = 3 × max_asleep_s` | `offline = 3 × loop_sleep_s` (≈180s) |
 
 > Source map and the config-variable table live in
 > [`NODE-LIFECYCLE.md`](NODE-LIFECYCLE.md); this view doesn't duplicate them.

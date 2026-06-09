@@ -42,11 +42,11 @@ legitimately slow window never trips it, but a true hang does.
 
 | Constant | Value | Role |
 |---|---|---|
-| `DEFAULT-POLL-S` | 30 s | default deep-sleep poll interval |
+| `DEFAULT-MAX-ASLEEP-S` | 30 s | default deep-sleep cadence (sleep duration) |
 | `OBSERVE` | 5 s | idle wait when there are no run-once handles |
 | `MAX-AWAKE` | 20 s | cap on waiting for run-once payloads |
 | `REBOOT-DELAY` | 250 ms | deep-sleep used to effect a commanded reboot |
-| `REPORT-INTERVAL` | 60 s | always-on loop window |
+| `LOOP-SLEEP` | 60 s | always-on loop sleep |
 | `POLL-CAP` | 30 s | cap on `poll-and-reconcile` per window |
 | `FLUSH-CAP` | 20 s | cap on telemetry flush per window |
 | `STOP-CAP` | 10 s | cap on stopping a payload |
