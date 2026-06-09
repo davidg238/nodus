@@ -21,7 +21,6 @@ type deployOpts struct {
 	Lifecycle string // run-once | run-loop
 	Triggers  []string
 	Runlevel  int
-	PowerMode string // "" → leave unchanged
 }
 
 // runDeploy is the testable core of `porta run`: SDK guard (read the node's
@@ -46,27 +45,17 @@ func runDeploy(out io.Writer, c *apiclient.Client, ex *exec.Executor, sel, appPa
 	if cr.RetainWarning != "" {
 		fmt.Fprintf(out, "warning: %s\n", cr.RetainWarning)
 	}
-	if opts.PowerMode != "" {
-		if _, _, err := c.Command(sel, "set-power-mode", map[string]any{"mode": opts.PowerMode}); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 
-// validateDeployOpts fails fast on a bad lifecycle / trigger / power-mode BEFORE
+// validateDeployOpts fails fast on a bad lifecycle / trigger BEFORE
 // the multi-second compile. The grammar mirrors porta's command.TriggersFromFlags
-// and the run/power-mode validators; the server re-validates authoritatively.
+// and the run validators; the server re-validates authoritatively.
 func validateDeployOpts(opts deployOpts) error {
 	switch opts.Lifecycle {
 	case "", "run-once", "run-loop":
 	default:
 		return fmt.Errorf("invalid lifecycle %q (expected run-once or run-loop)", opts.Lifecycle)
-	}
-	switch opts.PowerMode {
-	case "", "deep-sleep", "always-on":
-	default:
-		return fmt.Errorf("invalid power mode %q (expected deep-sleep or always-on)", opts.PowerMode)
 	}
 	for _, spec := range opts.Triggers {
 		eq := strings.Index(spec, "=")
@@ -126,7 +115,6 @@ func newRunCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.Lifecycle, "lifecycle", "", "run-once or run-loop (prompted if unset)")
 	cmd.Flags().StringArrayVar(&opts.Triggers, "trigger", nil, "trigger spec (boot, gpio-high=21, …); prompted if unset")
 	cmd.Flags().IntVar(&opts.Runlevel, "runlevel", 3, "container start order (default 3)")
-	cmd.Flags().StringVar(&opts.PowerMode, "power-mode", "", "deep-sleep or always-on (optional)")
 	cmd.Flags().BoolVar(&force, "force", false, "deploy even if the build SDK differs from the node's")
 	cmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "stream every underlying tool call")
 	return cmd

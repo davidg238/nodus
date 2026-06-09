@@ -103,26 +103,6 @@ func TestRunDeployRefusesSDKMismatch(t *testing.T) {
 	}
 }
 
-func TestRunDeploySetsPowerMode(t *testing.T) {
-	api := newFakeAPI(t)
-	api.chip, api.sdk = "esp32", "v2.0.0-alpha.192"
-	t.Setenv("PORTA_SNAPSHOT_DIR", t.TempDir())
-	c := apiclient.New(api.URL)
-	ex := exec.NewExecutor(stubRunner{sdk: "v2.0.0-alpha.192"}, &bytes.Buffer{}, false)
-	if err := runDeploy(&bytes.Buffer{}, c, ex, "aabbccddeeff", "/tmp/app.toit",
-		deployOpts{Name: "blink", Lifecycle: "run-loop", PowerMode: "always-on"}, false); err != nil {
-		t.Fatalf("runDeploy: %v", err)
-	}
-	var sawPower bool
-	for _, cmd := range api.commands {
-		if cmd.Verb == "set-power-mode" && cmd.Args["mode"] == "always-on" {
-			sawPower = true
-		}
-	}
-	if len(api.installs) != 1 || !sawPower {
-		t.Errorf("expected one install + set-power-mode always-on, installs=%+v cmds=%+v", api.installs, api.commands)
-	}
-}
 
 func TestRunDeployRetainsSnapshot(t *testing.T) {
 	api := newFakeAPI(t)
@@ -164,7 +144,7 @@ func TestNewRunCmdRegistersFlags(t *testing.T) {
 	if cmd.Use == "" || cmd.Flags().Lookup("device") == nil {
 		t.Fatal("run cmd missing device flag")
 	}
-	for _, f := range []string{"name", "lifecycle", "trigger", "runlevel", "power-mode", "force", "verbose"} {
+	for _, f := range []string{"name", "lifecycle", "trigger", "runlevel", "force", "verbose"} {
 		if cmd.Flags().Lookup(f) == nil {
 			t.Errorf("missing --%s flag", f)
 		}
@@ -172,7 +152,7 @@ func TestNewRunCmdRegistersFlags(t *testing.T) {
 }
 
 func TestValidateDeployOpts(t *testing.T) {
-	if err := validateDeployOpts(deployOpts{Lifecycle: "run-loop", Triggers: []string{"boot", "gpio-high=21", "interval=30"}, PowerMode: "always-on"}); err != nil {
+	if err := validateDeployOpts(deployOpts{Lifecycle: "run-loop", Triggers: []string{"boot", "gpio-high=21", "interval=30"}}); err != nil {
 		t.Errorf("valid opts rejected: %v", err)
 	}
 	if validateDeployOpts(deployOpts{Lifecycle: "forever"}) == nil {
@@ -183,8 +163,5 @@ func TestValidateDeployOpts(t *testing.T) {
 	}
 	if validateDeployOpts(deployOpts{Triggers: []string{"gpio-high=x"}}) == nil {
 		t.Error("non-numeric trigger value should error")
-	}
-	if validateDeployOpts(deployOpts{PowerMode: "turbo"}) == nil {
-		t.Error("bad power mode should error")
 	}
 }
