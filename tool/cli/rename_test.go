@@ -9,3 +9,11 @@ func TestRenameRequiresName(t *testing.T) {
 		t.Fatal("expected error when --name is missing")
 	}
 }
+
+func TestRenameRejectsEmptyName(t *testing.T) {
+	cmd := newRenameCmd()
+	cmd.SetArgs([]string{"--device", "door", "--name", ""})
+	if err := cmd.Execute(); err == nil {
+		t.Fatal("expected error when --name is empty")
+	}
+}

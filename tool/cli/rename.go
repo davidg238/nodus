@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/davidg238/porta/devsdk/apiclient"
@@ -14,6 +15,9 @@ func newRenameCmd() *cobra.Command {
 		Use:   "rename",
 		Short: "Set a node's name (node-owned; porta mirrors it)",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if strings.TrimSpace(name) == "" {
+				return fmt.Errorf("--name must not be empty")
+			}
 			c := apiclient.New(serverURL())
 			id, _, err := c.Command(device, "set-name", map[string]any{"name": name})
 			if err != nil {
