@@ -7,6 +7,9 @@ the config variables that set them. One supervisor (`src/supervisor.toit`) runs
 - **deep-sleep** — `main` runs once per wake, then deep-sleeps. The reboot *is* the loop.
 - **always-on (run-loop)** — `main` boots once and never returns; an in-process loop polls + supervises forever.
 
+> For a **side-by-side** comparison of the two modes (stacked timelines + aligned
+> execution flows), see [`node-lifecycle-2.md`](node-lifecycle-2.md).
+
 > Naming discipline: the **control-plane cadence** (how often a node checks in
 > with the gateway — fetch commands + PUT report) is `poll_interval_s` in both
 > modes. The data plane (telemetry) has its own separate cadence (`every_s`,
