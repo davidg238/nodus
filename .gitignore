@@ -11,6 +11,8 @@
 host/image
 host/image.crc32
 host/firmware
+# Compiled nodus Go CLI binary (built via `cd tool && make build`)
+/tool/nodus
 
 # Local secrets — provisioning credentials, never commit
 docs/secrets.md
