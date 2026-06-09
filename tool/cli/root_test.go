@@ -25,7 +25,7 @@ func TestMonitorCmdE2EOverAPI(t *testing.T) {
 
 func TestRootMountsToitVerbs(t *testing.T) {
 	root := NewRootCmd()
-	for _, name := range []string{"run", "monitor", "panic"} {
+	for _, name := range []string{"run", "monitor", "panic", "mode", "rename"} {
 		if _, _, err := root.Find([]string{name}); err != nil {
 			t.Errorf("root missing %q command: %v", name, err)
 		}

@@ -22,6 +22,8 @@ func NewRootCmd() *cobra.Command {
 		"porta server base URL (default $PORTA_SERVER or http://localhost:6970)")
 	root.AddCommand(
 		newRunCmd(),
+		newModeCmd(),
+		newRenameCmd(),
 		newMonitorCmd(),
 		newPanicCmd(),
 		newFlashCmd(),

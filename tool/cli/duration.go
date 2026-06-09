@@ -29,3 +29,12 @@ func parseDurationSeconds(s string) (int64, error) {
 	}
 	return n * mult, nil
 }
+
+// parseOptDurationSeconds parses an optional jag-style duration flag; "" → 0
+// (unset, so the node applies its default).
+func parseOptDurationSeconds(s string) (int64, error) {
+	if s == "" {
+		return 0, nil
+	}
+	return parseDurationSeconds(s)
+}
