@@ -103,7 +103,6 @@ func TestRunDeployRefusesSDKMismatch(t *testing.T) {
 	}
 }
 
-
 func TestRunDeployRetainsSnapshot(t *testing.T) {
 	api := newFakeAPI(t)
 	api.chip, api.sdk = "esp32", "v2.0.0-alpha.192"

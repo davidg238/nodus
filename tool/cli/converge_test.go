@@ -43,3 +43,20 @@ func TestWaitConvergeTimesOut(t *testing.T) {
 		t.Fatal("expected timeout error")
 	}
 }
+
+func TestConfigMatchesNumericIntVsFloat(t *testing.T) {
+	// want carries Go ints (from CLI flags); got is JSON-decoded float64.
+	got := map[string]any{"mode": "deep-sleep", "max_asleep_s": float64(300), "max_awake_s": float64(20)}
+	want := map[string]any{"mode": "deep-sleep", "max_asleep_s": 300, "max_awake_s": 20}
+	if !configMatches(got, want) {
+		t.Fatalf("int want should match float64 got")
+	}
+	// round power-of-ten cadence (≈27h) must still match (regression: "1e+05" vs "100000").
+	if !configMatches(map[string]any{"max_asleep_s": float64(100000)}, map[string]any{"max_asleep_s": 100000}) {
+		t.Fatalf("100000 int should match 100000 float64")
+	}
+	// a genuine mismatch must still fail.
+	if configMatches(map[string]any{"max_asleep_s": float64(300)}, map[string]any{"max_asleep_s": 301}) {
+		t.Fatalf("300 must not match 301")
+	}
+}

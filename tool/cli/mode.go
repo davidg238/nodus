@@ -61,7 +61,7 @@ func newModeCmd() *cobra.Command {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "%s: enqueued set-mode %s (command #%d)\n", device, args[0], id)
-			return waitConverge(cmd.OutOrStdout(), c, device, map[string]any{"mode": args[0]}, 30, 2*time.Second)
+			return waitConverge(cmd.OutOrStdout(), c, device, modeArgs, 30, 2*time.Second)
 		},
 	}
 	deviceFlag(cmd, &device)

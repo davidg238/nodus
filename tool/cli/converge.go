@@ -33,16 +33,40 @@ func waitConverge(out io.Writer, c detailer, sel string, want map[string]any, at
 }
 
 // configMatches reports whether got contains every key in want with an equal
-// value (JSON-decoded numbers compare as float64 on both sides).
+// value. want values are Go-native (ints from CLI flags, strings for mode/name);
+// got values are JSON-decoded (numbers arrive as float64). Numeric keys are
+// compared as float64 so int(300) matches float64(300) regardless of formatting.
 func configMatches(got, want map[string]any) bool {
 	if got == nil {
 		return false
 	}
 	for k, wv := range want {
 		gv, ok := got[k]
-		if !ok || fmt.Sprintf("%v", gv) != fmt.Sprintf("%v", wv) {
+		if !ok || !valueEqual(gv, wv) {
 			return false
 		}
 	}
 	return true
+}
+
+func valueEqual(a, b any) bool {
+	af, aok := toFloat(a)
+	bf, bok := toFloat(b)
+	if aok && bok {
+		return af == bf
+	}
+	return fmt.Sprintf("%v", a) == fmt.Sprintf("%v", b)
+}
+
+func toFloat(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	default:
+		return 0, false
+	}
 }
