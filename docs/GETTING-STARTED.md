@@ -94,7 +94,7 @@ nodus flash --port /dev/ttyUSB0 \
 
 `nodus flash` recompiles the supervisor from `src/supervisor.toit`, fetches the SDK-matched
 envelope, and provisions WiFi + the gateway address (default gateway port `6969`). On a node
-that was already provisioned, flashing **preserves the NVS inventory and power-mode** (it
+that was already provisioned, flashing **preserves the NVS inventory and mode** (it
 only rewrites firmware + device config).
 
 The node boots, joins WiFi, resolves its gateway config, and starts polling. If it's
@@ -166,10 +166,10 @@ Duty-cycle (deep-sleep) is the default. A run-loop daemon such as
 [`vindriktning`](../examples/vindriktning/) needs the node kept awake:
 
 ```bash
-./porta device set-power-mode always-on -d <node>
+nodus mode always-on -d <node>
 ./porta device set-console on -d <node>
 nodus run examples/vindriktning/vin.toit -d <node> \
-  --lifecycle run-loop --trigger boot --power-mode always-on
+  --lifecycle run-loop --trigger boot
 ```
 
 The supervisor's always-on loop hot-starts/hot-swaps managed payloads each window without a

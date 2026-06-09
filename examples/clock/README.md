@@ -35,7 +35,7 @@ payload just reads `Time.now`.
 ```bash
 PORTA_SERVER=http://<gw>:6970 nodus run examples/clock/clock.toit -d <node> \
     --lifecycle run-loop --trigger boot
-porta device set-power-mode always-on -d <node>
+nodus mode always-on -d <node>
 ```
 
 The largest stock bitmap font is 24 px (`font_x11_adobe`); a bigger clock face would need a

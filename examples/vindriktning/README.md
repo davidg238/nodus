@@ -29,6 +29,7 @@ milestone node.
 Via the pod spec / `pod_deploy` (nodus MCP), or directly:
 
 ```bash
-nodus run examples/vindriktning/vin.toit -d <node> --lifecycle run-loop --trigger boot --power-mode always-on
+nodus run examples/vindriktning/vin.toit -d <node> --lifecycle run-loop --trigger boot
+nodus mode always-on -d <node>
 porta device set-forward -d <node> --print off --log off --telemetry on   # telemetry forwarding
 ```

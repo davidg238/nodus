@@ -44,7 +44,7 @@ Call `client.close` when done (run-once payloads should; run-loop daemons keep t
 Your code shape must match the lifecycle you deploy with (`--lifecycle`):
 
 - **`run-once`** — `main` does its work and returns. The supervisor waits on it (bounded by
-  `MAX-AWAKE`, 20 s) then deep-sleeps. Use for sample-and-report, config echo, one-shot jobs.
+  `max_awake_s`, default 20 s) then deep-sleeps. Use for sample-and-report, config echo, one-shot jobs.
   See [`chatty`](../examples/chatty/) and [`control-demo`](../examples/control-demo/).
 - **`run-loop`** — `main` never returns; it runs forever on an **always-on** node. Use for
   continuous sensors/daemons. You **must** participate in the watchdog (below). See

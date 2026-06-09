@@ -43,8 +43,8 @@ legitimately slow window never trips it, but a true hang does.
 | Constant | Value | Role |
 |---|---|---|
 | `DEFAULT-MAX-ASLEEP-S` | 30 s | default deep-sleep cadence (sleep duration) |
-| `OBSERVE` | 5 s | idle wait when there are no run-once handles |
-| `MAX-AWAKE` | 20 s | cap on waiting for run-once payloads |
+| `DEFAULT-MIN-AWAKE-S` | 5 s | default deep-sleep awake floor (NVS `min_awake_s`) |
+| `DEFAULT-MAX-AWAKE-S` | 20 s | default deep-sleep awake ceiling (NVS `max_awake_s`) |
 | `REBOOT-DELAY` | 250 ms | deep-sleep used to effect a commanded reboot |
 | `LOOP-SLEEP` | 60 s | always-on loop sleep |
 | `POLL-CAP` | 30 s | cap on `poll-and-reconcile` per window |

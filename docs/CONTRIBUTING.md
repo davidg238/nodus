@@ -57,7 +57,7 @@ bash host/build-envelope.sh           # rebuild the envelope (delete stale first
 nodus flash --port /dev/ttyUSB0 --ssid <ssid> --psk <psk> --gateway <gw> -v
 ```
 
-`nodus flash` preserves the node's NVS inventory + power-mode, so payloads survive the
+`nodus flash` preserves the node's NVS inventory + mode, so payloads survive the
 reflash. Supervisor changes are additive/backward-compatible by convention, so old firmware
 keeps working without the new behavior until you get around to reflashing. See
 [PROVISIONING.md](PROVISIONING.md) for the flashing details and gotchas.

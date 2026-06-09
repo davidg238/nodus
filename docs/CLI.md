@@ -3,7 +3,8 @@
 `nodus` is the development-machine tool for building, deploying, and observing nodus
 nodes. It talks to a **porta gateway** over its HTTP API; the gateway in turn reaches the
 nodes over UDP/TFTP. (Neutral fleet operations — listing nodes, rebooting, container
-install/uninstall, `set-power-mode`, etc. — live on the **`porta`** binary, not here.)
+install/uninstall, etc. — live on the **`porta`** binary; node config — power mode and
+rename — lives here, via [`nodus mode`](#nodus-mode) and [`nodus rename`](#nodus-rename).)
 
 The binary is built from `tool/`. For everyday use, install it onto your `PATH` with
 `cd tool && make install` (lands in `$(go env GOPATH)/bin` — make sure that's on your
@@ -51,7 +52,9 @@ suffix, e.g. `30m`, `1h`, `7d`.
 
 ```
 nodus                       [--server]
-├── run <app.toit>          -d* --name --lifecycle --trigger --runlevel --power-mode --force -v
+├── run <app.toit>          -d* --name --lifecycle --trigger --runlevel --force -v
+├── mode <always-on|deep-sleep>  -d* --max-awake --max-asleep --min-awake
+├── rename                  -d* --name*
 ├── monitor                 -d* --since --kind -f/--follow --no-decode
 ├── panic
 │   ├── list                -d* --since --limit
@@ -76,13 +79,54 @@ builds, delivers the image, and enqueues the run command.
 | `--lifecycle` | string | *(prompted)* | | `run-once` or `run-loop` |
 | `--trigger` | string (repeatable) | *(prompted)* | | `boot`, `gpio-high=<pin>`, `gpio-low=<pin>`, `gpio-touch=<pin>`, `interval=<s>`, `install=<s>` |
 | `--runlevel` | int | `3` | | container start order |
-| `--power-mode` | string | *(unchanged)* | | `deep-sleep` or `always-on` (applied after deploy) |
 | `--force` | bool | `false` | | deploy even if build SDK ≠ node SDK (skips the SDK-mismatch refusal, not the unknown-identity block) |
 | `-v, --verbose` | bool | `false` | | stream every underlying tool call |
 
 ```bash
 PORTA_SERVER=http://192.168.0.176:6970 \
   nodus run examples/hello/hello.toit -d fwkb --lifecycle run-once --trigger boot -v
+```
+
+---
+
+## `nodus mode <always-on|deep-sleep>`
+
+Set the node's power mode. This is the atomic `set-mode` command — power mode is a
+node-wide setting, configured separately from any deploy (never at `nodus run` time). The
+command waits for the node to converge (its reported config matches) and confirms.
+
+- **`always-on`** takes no knobs — the keeper runs a continuous supervised loop.
+- **`deep-sleep`** requires both `--max-awake` and `--max-asleep` (the awake ceiling and
+  the sleep cadence); `--min-awake` is optional (node default 5 s).
+
+Durations are jag-style: a bare integer (seconds) or an integer with a `s`/`m`/`h` suffix
+(e.g. `5s`, `5m`, `2h`).
+
+| Flag | Type | Default | Req | Meaning |
+|------|------|---------|-----|---------|
+| `-d, --device` | string | — | ✅ | node name or MAC |
+| `--max-awake` | duration | — | ✅ (deep-sleep) | cap on awake time per wake |
+| `--max-asleep` | duration | — | ✅ (deep-sleep) | deep-sleep cadence (sleep duration) |
+| `--min-awake` | duration | node default `5s` | | awake floor per wake |
+
+```bash
+nodus mode always-on -d <node>
+nodus mode deep-sleep -d <node> --max-awake 20s --max-asleep 5m
+```
+
+---
+
+## `nodus rename`
+
+Rename a node (the `set-name` command). Waits for convergence and confirms.
+
+| Flag | Type | Default | Req | Meaning |
+|------|------|---------|-----|---------|
+| `-d, --device` | string | — | ✅ | node name or MAC |
+| `--name` | string | — | ✅ | the new node name |
+
+```bash
+nodus rename -d <node> --name greenhouse-01
 ```
 
 ---
@@ -169,7 +213,7 @@ Linux/X11 only. If there is no local snapshot, it shows the raw blob plus a
 
 Flash and provision a **blank ESP32** over serial: installs the supervisor firmware and
 provisions WiFi credentials + the gateway address. Recompiles the supervisor from source
-and fetches an SDK-matched envelope. Preserves existing NVS inventory + power-mode when
+and fetches an SDK-matched envelope. Preserves existing NVS inventory + mode when
 reflashing a provisioned node.
 
 | Flag | Type | Default | Req | Meaning |

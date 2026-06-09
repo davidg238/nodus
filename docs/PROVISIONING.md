@@ -55,7 +55,7 @@ the hood it uses the firmware tool's `flash --config <device.json>` (the `device
   exactly why the envelope is address-free and the address is a flash-time `--config` group.
 
 - **NVS survives a reflash.** `nodus flash` only rewrites firmware + device config — it
-  **preserves** the node's NVS state: the installed-app **inventory** and the **power-mode**.
+  **preserves** the node's NVS state: the installed-app **inventory** and the **mode**.
   So a reflashed node comes back with its payloads already installed (no redeploy) and its
   always-on/deep-sleep mode intact. (RTC scheduler state — last-poll/wake-count — is *not*
   preserved across a cold flash; that's fine, it self-heals.)

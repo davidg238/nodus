@@ -26,15 +26,15 @@ in-process loop that never returns.
 The poll itself is `poll-and-reconcile` (`supervisor.toit:184`):
 
 7. **Connect (UDP/TFTP)** — `WifiTransport.connect` opens a `TFTPClient` (`transport.toit`).
-8. **Drain the command queue** — repeatedly `fetch-bytes "commands?id="`; each returns the oldest undelivered command (or empty when exhausted). Dispatch by verb: `reboot` (deferred), `set-poll-interval`/`set-console`/`set-power-mode` (→ NVS), `set` (→ config blob), `run`/`stop` (→ goal map via `apply-to-goal`).
+8. **Drain the command queue** — repeatedly `fetch-bytes "commands?id="`; each returns the oldest undelivered command (or empty when exhausted). Dispatch by verb: `reboot` (deferred), `set-mode`/`set-console`/`set-name` (→ NVS), `set` (→ config blob), `run`/`stop` (→ goal map via `apply-to-goal`).
 9. **Reconcile inventory** — build a `GoalState`; `inventory.reconcile goal` yields `to-fetch`/`to-remove`. Fetch streams `payload?id=...` through `ImageStreamWriter` (verifies size+CRC32) into `ContainerImageInstaller` (commits `--run-boot=false`); removals `containers.uninstall`. Persist inventory.
-10. **Report (PUT)** — read `esp32.reset-reason`, resolve the reset category (`reset-for-report`), compute the effective `report-interval`, `build-report`, and `client.put "report?id="`.
+10. **Report (PUT)** — read `esp32.reset-reason`, resolve the reset category (`reset-for-report`), compute the effective check-in cadence (for the `node_config` echo), `build-report`, and `client.put "report?id="`.
 11. **Apply deferred reboot** — if a `reboot` was queued, persist the `reboot_commanded` marker, then `esp32.deep-sleep REBOOT-DELAY` (250 ms).
 
 ### Path A — deep-sleep duty-cycle (default)
 
 12. `start-installed` (`supervisor.toit:278`) starts all apps; `arm-wakeups` re-arms ext1 GPIO wake pins from triggers.
-13. Wait on run-once container handles under `with-timeout MAX-AWAKE` (20 s), or sleep `OBSERVE` (5 s) if none.
+13. Wait on run-once container handles under `with-timeout max_awake_s` (default 20 s), or sleep `min_awake_s` (default 5 s) if none.
 14. `flush-telemetry_` if console-forward is on.
 15. `esp32.deep-sleep` for `poll-interval-s`. **Wake re-enters `main` — this is the loop.**
 
@@ -60,7 +60,7 @@ which never returns:
 things run" — but they sit at different scopes and travel by different mechanisms:
 
 - **`--lifecycle` (`run-once` | `run-loop`) — per *container*.** A property of the deployed app, baked into the image spec (`deploy.ContainerSpec.Lifecycle`) and recorded in inventory as the Artemis-compatible `lifecycle` field; containers on one node may differ. `run-once` = start, complete the one job, done. `run-loop` = a daemon the supervisor keeps alive (`wd.track` + `sweep-watchdog` restart).
-- **`--power-mode` (`deep-sleep` | `always-on`) — per *node*.** A property of the whole board, applied by a *separate* `set-power-mode` command (→ NVS `power_mode`), not part of any deploy, and optional (omit = leave unchanged). It selects the keeper's duty cycle — Path A vs Path B above.
+- **Power mode (`deep-sleep` | `always-on`) — per *node*.** A property of the whole board, held in NVS as `mode` and set by the atomic `set-mode` command (the `nodus mode` CLI verb), separate from any deploy. It selects the keeper's duty cycle — Path A vs Path B above.
 
 They are orthogonal but practically coupled, and **nothing enforces the pairing** —
 `start-installed` runs every installed app regardless of lifecycle. But a `run-loop`
@@ -137,6 +137,6 @@ Wire interactions (UDP/TFTP via `transport.toit`):
 
 - `apps` — observed installed apps: `{name: {crc, runlevel, lifecycle, triggers}}`
 - `config` — applied per-app config blob
-- `health` — `{uptime_us, wakes, reset, reset_code, report_interval}` (`reset` = neutral category; `reset_code` = raw esp32 code, recorded but never interpreted; `report_interval` = effective check-in cadence)
+- `health` — `{uptime_us, wakes, reset, reset_code}` (`reset` = neutral category; `reset_code` = raw esp32 code, recorded but never interpreted). The effective check-in cadence is no longer in `health`; it lives in the `node_config` echo (`max_asleep_s` for deep-sleep, `loop_sleep_s` for always-on).
 - `chip` — `system.architecture`
 - `sdk` — `system.vm-sdk-version` (the gateway uses `chip`/`sdk` to guard SDK-matched image deploys)
