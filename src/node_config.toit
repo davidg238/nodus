@@ -26,6 +26,21 @@ DEFAULT-MIN-AWAKE-S ::= 5
 /** Default awake ceiling (seconds) used when $MAX-AWAKE-KEY is unprovisioned. */
 DEFAULT-MAX-AWAKE-S ::= 20
 
+/** NVS key: always-on loop sleep (seconds) — the control-plane check-in cadence. */
+LOOP-SLEEP-KEY ::= "loop_sleep_s"
+/** Default always-on loop sleep (seconds) when $LOOP-SLEEP-KEY is unprovisioned. */
+DEFAULT-LOOP-SLEEP-S ::= 60
+/** Upper bound on a settable always-on loop sleep (seconds); caps the HW-watchdog budget. */
+MAX-LOOP-SLEEP-S ::= 600
+
+/**
+The HW-watchdog timeout (ms) for an always-on loop sleeping $loop-sleep-s seconds:
+  the longest legitimate feed gap — a full loop sleep plus every per-step cap — plus
+  margin. Pure so the supervisor's derived budget is host-testable.
+*/
+watchdog-budget-ms loop-sleep-s/int --link/int --poll/int --stop/int --flush/int --margin/int -> int:
+  return (loop-sleep-s + link + poll + stop + flush + margin) * 1000
+
 /** The resolved deep-sleep awake window: a $min-s settle floor and a $max-s cap. */
 class AwakeWindow:
   min-s/int

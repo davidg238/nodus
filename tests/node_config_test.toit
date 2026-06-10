@@ -7,6 +7,7 @@ main:
   test-resolve-awake-windows
   test-validate-set-mode
   test-build-node-config
+  test-watchdog-budget
 
 test-resolve-awake-windows:
   // Unprovisioned (nulls) → today's defaults.
@@ -50,3 +51,9 @@ test-build-node-config:
   expect-not (ao.contains "max_asleep_s")
   expect-not (ao.contains "max_awake_s")
   expect-not (ao.contains "name")        // unnamed → key omitted
+
+test-watchdog-budget:
+  // 60s sleep + caps (15+30+10+20) + margin 30 = 165s.
+  expect-equals 165_000 (watchdog-budget-ms 60 --link=15 --poll=30 --stop=10 --flush=20 --margin=30)
+  // 300s sleep → 405s.
+  expect-equals 405_000 (watchdog-budget-ms 300 --link=15 --poll=30 --stop=10 --flush=20 --margin=30)
