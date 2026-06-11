@@ -101,7 +101,10 @@ apply-set-mode bucket/storage.Bucket args/Map -> none:
     bucket[MAX-ASLEEP-KEY] = args["max_asleep_s"]
     min-awake := args.get "min_awake_s"
     if min-awake != null: bucket[MIN-AWAKE-KEY] = min-awake
-  // always-on: loop sleep is the LOOP-SLEEP-S const (reported, not settable in v1).
+  else:
+    // always-on: store loop_sleep_s when provided; absent leaves the stored value / default.
+    loop-sleep := args.get "loop_sleep_s"
+    if loop-sleep != null: bucket[LOOP-SLEEP-KEY] = loop-sleep
 
 /** Applies a `set-name` $name to $bucket (NVS). */
 apply-set-name bucket/storage.Bucket name/string -> none:
