@@ -36,6 +36,14 @@ test-validate-set-mode:
   expect-not-null (validate-set-mode {"mode": "deep-sleep", "max_asleep_s": 300})  // missing max_awake_s
   expect-not-null (validate-set-mode {"mode": "turbo"})  // unknown mode
 
+  // always-on: loop_sleep_s optional + bounded (0 < v <= MAX-LOOP-SLEEP-S).
+  expect-null     (validate-set-mode {"mode": "always-on"})
+  expect-null     (validate-set-mode {"mode": "always-on", "loop_sleep_s": 300})
+  expect-null     (validate-set-mode {"mode": "always-on", "loop_sleep_s": MAX-LOOP-SLEEP-S})
+  expect-not-null (validate-set-mode {"mode": "always-on", "loop_sleep_s": 0})
+  expect-not-null (validate-set-mode {"mode": "always-on", "loop_sleep_s": MAX-LOOP-SLEEP-S + 1})
+  expect-not-null (validate-set-mode {"mode": "always-on", "loop_sleep_s": "x"})
+
 test-build-node-config:
   ds := build-node-config --mode="deep-sleep" --cadence-s=300 --min-awake-s=5 --max-awake-s=20 --name="door"
   expect-equals "deep-sleep" ds["mode"]

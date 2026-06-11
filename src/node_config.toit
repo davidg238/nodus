@@ -68,7 +68,12 @@ Atomic: a deep-sleep command is accepted only if every required field is present
 */
 validate-set-mode args/Map -> string?:
   mode := args.get "mode"
-  if mode == POWER-MODE-ALWAYS-ON: return null  // No settable knobs in v1.
+  if mode == POWER-MODE-ALWAYS-ON:
+    loop-sleep := args.get "loop_sleep_s"
+    if loop-sleep != null:
+      if loop-sleep is not int or loop-sleep <= 0: return "loop_sleep_s must be a positive int"
+      if loop-sleep > MAX-LOOP-SLEEP-S: return "loop_sleep_s must be <= $MAX-LOOP-SLEEP-S"
+    return null
   if mode != POWER-MODE-DEEP-SLEEP: return "unknown mode: $mode"
   max-asleep := args.get "max_asleep_s"
   if max-asleep is not int or max-asleep <= 0: return "max_asleep_s must be a positive int"
