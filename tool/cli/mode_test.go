@@ -4,7 +4,7 @@ import "testing"
 
 func TestBuildSetModeArgs(t *testing.T) {
 	// always-on: mode only.
-	a, err := buildSetModeArgs("always-on", 0, 0, 0)
+	a, err := buildSetModeArgs("always-on", 0, 0, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -12,7 +12,7 @@ func TestBuildSetModeArgs(t *testing.T) {
 		t.Fatalf("always-on args = %+v", a)
 	}
 	// deep-sleep: requires max-awake + max-asleep; min-awake optional.
-	d, err := buildSetModeArgs("deep-sleep", 5, 20, 300)
+	d, err := buildSetModeArgs("deep-sleep", 5, 20, 300, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,7 +20,7 @@ func TestBuildSetModeArgs(t *testing.T) {
 		t.Fatalf("deep-sleep args = %+v", d)
 	}
 	// deep-sleep with min unset (0) → 3-key map, no min_awake_s.
-	dn, err := buildSetModeArgs("deep-sleep", 0, 20, 300)
+	dn, err := buildSetModeArgs("deep-sleep", 0, 20, 300, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,16 +31,40 @@ func TestBuildSetModeArgs(t *testing.T) {
 		t.Fatalf("min_awake_s should be omitted when 0, got %+v", dn)
 	}
 	// deep-sleep missing the required caps → error.
-	if _, err := buildSetModeArgs("deep-sleep", 0, 0, 0); err == nil {
+	if _, err := buildSetModeArgs("deep-sleep", 0, 0, 0, 0); err == nil {
 		t.Fatal("expected error for deep-sleep without max-awake/max-asleep")
 	}
 	// min > max → error (mirror the firmware validator).
-	if _, err := buildSetModeArgs("deep-sleep", 30, 20, 300); err == nil {
+	if _, err := buildSetModeArgs("deep-sleep", 30, 20, 300, 0); err == nil {
 		t.Fatal("expected error for min_awake_s > max_awake_s")
 	}
 	// unknown mode → error.
-	if _, err := buildSetModeArgs("turbo", 0, 0, 0); err == nil {
+	if _, err := buildSetModeArgs("turbo", 0, 0, 0, 0); err == nil {
 		t.Fatal("expected error for unknown mode")
+	}
+}
+
+func TestBuildSetModeAlwaysOnSleep(t *testing.T) {
+	// sleep set → loop_sleep_s present
+	a, err := buildSetModeArgs("always-on", 0, 0, 0, 300)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a["loop_sleep_s"] != 300 {
+		t.Fatalf("loop_sleep_s = %v, want 300", a["loop_sleep_s"])
+	}
+	// sleep omitted → field absent
+	a2, _ := buildSetModeArgs("always-on", 0, 0, 0, 0)
+	if _, ok := a2["loop_sleep_s"]; ok {
+		t.Fatal("loop_sleep_s should be omitted when --sleep unset")
+	}
+	// over cap → error
+	if _, err := buildSetModeArgs("always-on", 0, 0, 0, maxLoopSleepS+1); err == nil {
+		t.Fatal("expected cap error")
+	}
+	// --sleep with deep-sleep → error
+	if _, err := buildSetModeArgs("deep-sleep", 0, 20, 300, 60); err == nil {
+		t.Fatal("expected error: --sleep is for always-on")
 	}
 }
 

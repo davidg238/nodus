@@ -8,14 +8,28 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// maxLoopSleepS mirrors src/node_config.toit MAX-LOOP-SLEEP-S (client-side fail-fast).
+const maxLoopSleepS = 600
+
 // buildSetModeArgs assembles + validates the set-mode wire args client-side
 // (fail fast before enqueueing; the node re-validates authoritatively). minAwake
-// of 0 means "unset" → omitted so the node applies its default.
-func buildSetModeArgs(mode string, minAwake, maxAwake, maxAsleep int) (map[string]any, error) {
+// of 0 means "unset" → omitted so the node applies its default. loopSleep of 0
+// means "unset" → omitted so the node leaves its stored always-on cadence.
+func buildSetModeArgs(mode string, minAwake, maxAwake, maxAsleep, loopSleep int) (map[string]any, error) {
 	switch mode {
 	case "always-on":
-		return map[string]any{"mode": "always-on"}, nil
+		args := map[string]any{"mode": "always-on"}
+		if loopSleep > 0 {
+			if loopSleep > maxLoopSleepS {
+				return nil, fmt.Errorf("--sleep (%d) must be <= %d seconds", loopSleep, maxLoopSleepS)
+			}
+			args["loop_sleep_s"] = loopSleep
+		}
+		return args, nil
 	case "deep-sleep":
+		if loopSleep > 0 {
+			return nil, fmt.Errorf("--sleep is for always-on; deep-sleep cadence is --max-asleep")
+		}
 		if maxAwake <= 0 || maxAsleep <= 0 {
 			return nil, fmt.Errorf("deep-sleep requires --max-awake and --max-asleep (positive seconds)")
 		}
@@ -33,7 +47,7 @@ func buildSetModeArgs(mode string, minAwake, maxAwake, maxAsleep int) (map[strin
 }
 
 func newModeCmd() *cobra.Command {
-	var device, minAwake, maxAwake, maxAsleep string
+	var device, minAwake, maxAwake, maxAsleep, sleep string
 	cmd := &cobra.Command{
 		Use:   "mode <always-on|deep-sleep>",
 		Short: "Set a node's power mode (atomic; confirms convergence)",
@@ -51,7 +65,11 @@ func newModeCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("--max-asleep: %w", err)
 			}
-			modeArgs, err := buildSetModeArgs(args[0], int(mn), int(mx), int(as))
+			sl, err := parseOptDurationSeconds(sleep)
+			if err != nil {
+				return fmt.Errorf("--sleep: %w", err)
+			}
+			modeArgs, err := buildSetModeArgs(args[0], int(mn), int(mx), int(as), int(sl))
 			if err != nil {
 				return err
 			}
@@ -68,5 +86,6 @@ func newModeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&minAwake, "min-awake", "", "deep-sleep settle floor, jag-style duration (e.g. 5s; node default 5s)")
 	cmd.Flags().StringVar(&maxAwake, "max-awake", "", "deep-sleep awake ceiling, jag-style duration (e.g. 20s; required for deep-sleep)")
 	cmd.Flags().StringVar(&maxAsleep, "max-asleep", "", "deep-sleep cadence, jag-style duration (e.g. 5m, 2h; required for deep-sleep)")
+	cmd.Flags().StringVar(&sleep, "sleep", "", "always-on loop sleep, jag-style duration (e.g. 60s, 5m; optional)")
 	return cmd
 }
