@@ -46,6 +46,22 @@ func buildSetModeArgs(mode string, minAwake, maxAwake, maxAsleep, loopSleep int)
 	}
 }
 
+// convergeArgsFor returns the subset of set-mode args whose echo the node matches
+// immediately. always-on loop_sleep_s is excluded: it is read once at boot (Option A,
+// apply-on-reboot), so until the node reboots it correctly echoes the *in-effect*
+// cadence, not the freshly-stored one — waiting for it to converge would always time
+// out. Every other field (mode, the deep-sleep knobs) echoes on the next poll.
+func convergeArgsFor(modeArgs map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range modeArgs {
+		if k == "loop_sleep_s" {
+			continue
+		}
+		out[k] = v
+	}
+	return out
+}
+
 func newModeCmd() *cobra.Command {
 	var device, minAwake, maxAwake, maxAsleep, sleep string
 	cmd := &cobra.Command{
@@ -79,7 +95,10 @@ func newModeCmd() *cobra.Command {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "%s: enqueued set-mode %s (command #%d)\n", device, args[0], id)
-			return waitConverge(cmd.OutOrStdout(), c, device, modeArgs, 30, 2*time.Second)
+			if sleepS, ok := modeArgs["loop_sleep_s"]; ok {
+				fmt.Fprintf(cmd.OutOrStdout(), "%s: loop_sleep_s=%v stored — applies on next reboot (issue a reboot to apply now)\n", device, sleepS)
+			}
+			return waitConverge(cmd.OutOrStdout(), c, device, convergeArgsFor(modeArgs), 30, 2*time.Second)
 		},
 	}
 	deviceFlag(cmd, &device)

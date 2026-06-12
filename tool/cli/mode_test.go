@@ -68,6 +68,28 @@ func TestBuildSetModeAlwaysOnSleep(t *testing.T) {
 	}
 }
 
+func TestConvergeArgsForExcludesLoopSleep(t *testing.T) {
+	// always-on with --sleep: loop_sleep_s excluded (applies on reboot; echo is in-effect).
+	a, _ := buildSetModeArgs("always-on", 0, 0, 0, 300)
+	cv := convergeArgsFor(a)
+	if _, ok := cv["loop_sleep_s"]; ok {
+		t.Fatal("convergeArgsFor must drop loop_sleep_s (apply-on-reboot)")
+	}
+	if cv["mode"] != "always-on" {
+		t.Fatalf("convergeArgsFor must keep mode, got %+v", cv)
+	}
+	// deep-sleep: every field is echoed immediately, so all are kept.
+	d, _ := buildSetModeArgs("deep-sleep", 5, 20, 300, 0)
+	cvd := convergeArgsFor(d)
+	if len(cvd) != len(d) {
+		t.Fatalf("convergeArgsFor must keep all deep-sleep fields, got %+v from %+v", cvd, d)
+	}
+	// source map is not mutated.
+	if _, ok := a["loop_sleep_s"]; !ok {
+		t.Fatal("convergeArgsFor must not mutate its input")
+	}
+}
+
 func TestParseOptDurationSeconds(t *testing.T) {
 	if z, err := parseOptDurationSeconds(""); err != nil || z != 0 {
 		t.Fatalf("empty → %d, %v (want 0, nil)", z, err)
