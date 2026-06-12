@@ -3,6 +3,7 @@
 // and the effective-config echo builder. All logic here is pure (takes plain values
 // / a Bucket) so it is host-testable; the supervisor wires it in.
 import system.storage
+import .forward_policy show level-token
 
 // --- Canonical NVS keys (the flash bucket the supervisor opens). ---
 /** NVS key: the node's active power mode ("deep-sleep" or "always-on"). */
@@ -111,15 +112,34 @@ apply-set-name bucket/storage.Bucket name/string -> none:
   bucket[NAME-KEY] = name
 
 /**
+Maps a resolved forward policy (with an int log level, see
+  forward_policy.resolve-forward-policy) to its wire echo form: per-stream
+  `{"on": bool}` plus a lowercase `level` token where the stream carries a min-level,
+  and an `every_s` passthrough where set (issue #15).
+*/
+forward-echo_ policy/Map -> Map:
+  out := {:}
+  policy.do: | stream/string spec/Map |
+    entry := {"on": spec["on"]}
+    level := spec.get "level"
+    if level != null: entry["level"] = level-token level
+    every := spec.get "every_s"
+    if every != null: entry["every_s"] = every
+    out[stream] = entry
+  return out
+
+/**
 Builds the effective-config echo block for the report.
 
 Per-mode schema: a deep-sleep node echoes its awake windows and `max_asleep_s`;
   an always-on node echoes `loop_sleep_s`. $name is omitted when null (unnamed
   node). $cadence-s is the value to echo — a deep-sleep node's max_asleep_s (from
   NVS $MAX-ASLEEP-KEY) or an always-on node's loop_sleep_s (from NVS $LOOP-SLEEP-KEY,
-  defaulting to $DEFAULT-LOOP-SLEEP-S).
+  defaulting to $DEFAULT-LOOP-SLEEP-S). $forward is the resolved forwarding policy to
+  echo (null omits the block); echoed in wire form so the gateway can display the
+  gate's state, since a silently-off gate is otherwise invisible from porta (issue #15).
 */
-build-node-config --mode/string --cadence-s/int --min-awake-s/int --max-awake-s/int --name/string? -> Map:
+build-node-config --mode/string --cadence-s/int --min-awake-s/int --max-awake-s/int --name/string? --forward/Map?=null -> Map:
   cfg/Map := ?
   if mode == POWER-MODE-ALWAYS-ON:
     cfg = {"mode": mode, "loop_sleep_s": cadence-s}
@@ -130,5 +150,6 @@ build-node-config --mode/string --cadence-s/int --min-awake-s/int --max-awake-s/
       "max_awake_s": max-awake-s,
       "max_asleep_s": cadence-s,
     }
+  if forward != null: cfg["forward"] = forward-echo_ forward
   if name != null: cfg["name"] = name
   return cfg

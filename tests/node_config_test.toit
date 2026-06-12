@@ -2,12 +2,14 @@
 // set-mode validation, node_config echo builder.
 import expect show *
 import nodus.node_config show *
+import nodus.forward_policy show resolve-forward-policy default-forward-policy
 
 main:
   test-resolve-awake-windows
   test-validate-set-mode
   test-build-node-config
   test-watchdog-budget
+  test-forward-echo
 
 test-resolve-awake-windows:
   // Unprovisioned (nulls) → today's defaults.
@@ -65,3 +67,30 @@ test-watchdog-budget:
   expect-equals 165_000 (watchdog-budget-ms 60 --link=15 --poll=30 --stop=10 --flush=20 --margin=30)
   // 300s sleep → 405s.
   expect-equals 405_000 (watchdog-budget-ms 300 --link=15 --poll=30 --stop=10 --flush=20 --margin=30)
+
+test-forward-echo:
+  // forward echo (#15): resolved policy → wire form, int level → token, every_s through.
+  fwd := resolve-forward-policy {
+    "print": {"on": true},
+    "log": {"on": true, "level": "error"},
+    "telemetry": {"on": false, "every_s": 300},
+  }
+  cfg := build-node-config --mode="always-on" --cadence-s=60 --min-awake-s=5 --max-awake-s=20 --name="fwkb" --forward=fwd
+  expect-equals true cfg["forward"]["print"]["on"]
+  expect-not (cfg["forward"]["print"].contains "level")
+  expect-equals true cfg["forward"]["log"]["on"]
+  expect-equals "error" cfg["forward"]["log"]["level"]   // Int 4 → wire token.
+  expect-equals false cfg["forward"]["telemetry"]["on"]
+  expect-equals 300 cfg["forward"]["telemetry"]["every_s"]
+  expect-not (cfg["forward"]["log"].contains "every_s")
+
+  // The unprovisioned default echoes all-off — a silently-off gate becomes visible.
+  dflt := build-node-config --mode="always-on" --cadence-s=60 --min-awake-s=5 --max-awake-s=20 --name=null --forward=default-forward-policy
+  expect-equals false dflt["forward"]["print"]["on"]
+  expect-equals false dflt["forward"]["log"]["on"]
+  expect-equals "warn" dflt["forward"]["log"]["level"]
+  expect-equals false dflt["forward"]["telemetry"]["on"]
+
+  // No --forward (legacy callers) → no key.
+  bare := build-node-config --mode="always-on" --cadence-s=60 --min-awake-s=5 --max-awake-s=20 --name=null
+  expect-not (bare.contains "forward")
