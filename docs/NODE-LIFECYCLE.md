@@ -34,7 +34,9 @@ awake-window defaults live in `src/node_config.toit`; `DEFAULT-MAX-ASLEEP-S` liv
 > immediately but the running always-on loop reads it **once at boot**, so the new
 > cadence (and its watchdog budget) takes effect on the **next reboot** — issue a
 > `reboot` command to apply it now. The config echo reports the *in-effect* value,
-> not the freshly-stored one, so a node never claims a cadence it isn't yet running.
+> not the freshly-stored one, so a node never claims a cadence it isn't yet running;
+> the commanded-reboot wake **re-echoes** the now-in-effect config, so the gateway's
+> view converges as soon as the change actually takes effect.
 > (A later firmware step can re-read + re-arm live; it's gated on confirming
 > `esp32.watchdog-init` is safe to re-call mid-run.)
 
