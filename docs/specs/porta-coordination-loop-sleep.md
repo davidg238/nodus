@@ -3,11 +3,21 @@
 **From:** nodus (node side) — *proposes*
 **To:** porta (gateway side) — *owns `PROTOCOL.md`, ratifies the wire*
 **Date:** 2026-06-11
-**Status:** ⏳ **Proposed — awaiting portaClaude.** nodus side is **built + committed** on branch
-`feat/writeable-loop-sleep` (consts+helper, validate/apply, supervisor Option A, CLI `--sleep`,
-docs). The wire is a pure superset of today's `set-mode`, so nodus is **not blocked** on porta:
-an always-on `set-mode` with no `loop_sleep_s` behaves exactly as before. porta only needs to
-(a) let the knob through its `set-mode` path and (b) document it.
+**Status:** ⏳ **Proposed — awaiting portaClaude. HW-confirmed blocked on porta (2026-06-11).**
+nodus side is **built + committed** on branch `feat/writeable-loop-sleep` (consts+helper,
+validate/apply, supervisor Option A, CLI `--sleep`, docs). The wire is a pure superset of
+today's `set-mode`, so nodus is **not blocked** on porta: an always-on `set-mode` with no
+`loop_sleep_s` behaves exactly as before. porta only needs to (a) let the knob through its
+`set-mode` path and (b) document it.
+
+> **⚠ HW acceptance finding (vin `7c9ebdd8f58c`, 2026-06-11).** End-to-end is **blocked here**.
+> `nodus mode always-on -d vin --sleep 5m` was sent by the (working, unit-tested) nodus CLI, but
+> porta delivered the command as `{"mode":"always-on"}` — **`loop_sleep_s` stripped**. Root
+> cause: `internal/command/command.go` `SetMode`, the `case "always-on"` branch hardcodes
+> `Command{Verb:"set-mode", ArgsJSON: \`{"mode":"always-on"}\`}`, discarding every other arg.
+> After a reboot vin therefore re-read the default and printed `loop_sleep_s=60s, wd timeout
+> 165000ms`. The nodus firmware is proven correct on HW (budget derivation, apply-on-reboot,
+> in-effect echo all verified at 60 s); the **only** missing piece is this porta passthrough.
 
 **nodus source spec:** `nodus/docs/specs/2026-06-09-writeable-loop-sleep-design.md`
 **nodus plan:** `nodus/docs/superpowers/plans/2026-06-09-writeable-loop-sleep.md`
