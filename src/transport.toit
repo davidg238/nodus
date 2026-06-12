@@ -52,3 +52,14 @@ class TftpGatewayClient implements GatewayClient:
 
   close -> none:
     client_.close
+
+/**
+Whether $e is an expected gateway-window transient — a $with-timeout deadline or the
+  tftp package's block-retry exhaustion — i.e. a gateway outage or WiFi stall, not a bug.
+The supervisor's gateway-window catch sites degrade these to a WARN plus a health
+  counter instead of shipping a FATAL trace as `kind:"panic"` (issue #16); anything
+  this predicate rejects keeps the full trace so new failure modes stay loud.
+*/
+transient-gateway-error e/any -> bool:
+  if e == DEADLINE-EXCEEDED-ERROR: return true
+  return e is string and e.starts-with "TFTP: timed out"
