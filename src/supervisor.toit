@@ -274,7 +274,12 @@ poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string max-aslee
     reset := reset-for-report reset-code --reboot-commanded=reboot-attributed
     power-mode := bucket.get MODE-KEY --if-absent=: POWER-MODE-DEEP-SLEEP
     node-config/Map? := null
-    if cold or config-changed:
+    // Re-echo on cold boot, on a config change, and on a commanded-reboot wake. The last is
+    // how an apply-on-reboot knob (always-on loop_sleep_s, Option A) takes effect, so without
+    // it the gateway's view would stay stale at the pre-reboot cadence until the next config
+    // change. reboot-attributed is a one-shot (cleared after this report lands), so it forces
+    // exactly one re-echo of the now-in-effect config.
+    if cold or config-changed or reboot-attributed:
       windows := resolve-awake-windows (bucket.get MIN-AWAKE-KEY --if-absent=: null) (bucket.get MAX-AWAKE-KEY --if-absent=: null)
       cadence-s := power-mode == POWER-MODE-ALWAYS-ON
           ? (loop-sleep-s != null ? loop-sleep-s : (bucket.get LOOP-SLEEP-KEY --if-absent=: DEFAULT-LOOP-SLEEP-S))
