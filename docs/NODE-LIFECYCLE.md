@@ -21,15 +21,22 @@ the config variables that set them. One supervisor (`src/supervisor.toit`) runs
 ## Configuration variables
 
 Everything the two diagrams reference. Names are aligned, so the **wire field ==
-NVS key** for everything stored — the columns differ only where a value genuinely
-isn't persisted. The one such case is `loop_sleep_s`: the always-on loop sleep is
-a compile-time const (`LOOP-SLEEP-S` = 60), not stored, so it rides the wire but
-has no NVS key. Symbol convention: a `*-KEY` const holds the NVS key *string*
-(`MAX-ASLEEP-KEY ::= "max_asleep_s"`); a `DEFAULT-*` const holds a fallback
-*value*. NVS-key symbols + awake-window defaults live in `src/node_config.toit`;
-`DEFAULT-MAX-ASLEEP-S` + the always-on const live in `src/supervisor.toit`. The
-node echoes the mode-relevant subset back to the gateway **on cold boot + on any
-config change**.
+NVS key** for every stored field — full stop. `loop_sleep_s` is now a stored,
+settable NVS knob (it was previously a compile-time const): default 60 s, capped at
+`MAX-LOOP-SLEEP-S` = 600. Symbol convention: a `*-KEY` const holds the NVS key
+*string* (`LOOP-SLEEP-KEY ::= "loop_sleep_s"`); a `DEFAULT-*` const holds a fallback
+*value* (`DEFAULT-LOOP-SLEEP-S` = 60). The `loop_sleep_s` symbols + cap +
+awake-window defaults live in `src/node_config.toit`; `DEFAULT-MAX-ASLEEP-S` lives in
+`src/supervisor.toit`. The node echoes the mode-relevant subset back to the gateway
+**on cold boot + on any config change**.
+
+> **Apply-on-reboot (step 1).** A `set-mode` change to `loop_sleep_s` is stored
+> immediately but the running always-on loop reads it **once at boot**, so the new
+> cadence (and its watchdog budget) takes effect on the **next reboot** — issue a
+> `reboot` command to apply it now. The config echo reports the *in-effect* value,
+> not the freshly-stored one, so a node never claims a cadence it isn't yet running.
+> (A later firmware step can re-read + re-arm live; it's gated on confirming
+> `esp32.watchdog-init` is safe to re-call mid-run.)
 
 | Wire field | NVS key | Internal symbol(s) | Meaning | Default | Set by |
 |---|---|---|---|---|---|
@@ -37,11 +44,13 @@ config change**.
 | `min_awake_s` | `"min_awake_s"` | `MIN-AWAKE-KEY` (key) · `DEFAULT-MIN-AWAKE-S` (default) | deep-sleep awake **floor** (settle window) | `5` | `set-mode` |
 | `max_awake_s` | `"max_awake_s"` | `MAX-AWAKE-KEY` (key) · `DEFAULT-MAX-AWAKE-S` (default) | deep-sleep awake **ceiling** (payload-wait cap) | `20` | `set-mode` |
 | `max_asleep_s` | `"max_asleep_s"` | `MAX-ASLEEP-KEY` (key) · `DEFAULT-MAX-ASLEEP-S` (default, `supervisor.toit`) | deep-sleep cadence = how long it sleeps | `30` | `set-mode` |
-| `loop_sleep_s` *(always-on echo)* | — *(not stored — const)* | `LOOP-SLEEP-S` (value=60) · `LOOP-SLEEP` (Duration) | always-on loop **sleep** leg (`sleep LOOP-SLEEP`; full period ≈ work + this) | `60` | not settable (v1) |
+| `loop_sleep_s` | `"loop_sleep_s"` | `LOOP-SLEEP-KEY` (key) · `DEFAULT-LOOP-SLEEP-S` (default 60) · cap `MAX-LOOP-SLEEP-S` (600) | always-on loop **sleep** leg (full period ≈ work + this); read once at boot | `60` | `set-mode` *(applies on next reboot)* |
 | `name` | `"name"` | `NAME-KEY` (key; `null` when unset) | node display name | *(unset)* | `set-name` |
 
 Invariant enforced by `validate-set-mode` (atomic — whole command accepted or rejected):
-**`0 < min_awake_s ≤ max_awake_s`** and **`max_asleep_s > 0`**.
+**`0 < min_awake_s ≤ max_awake_s`** and **`max_asleep_s > 0`** (deep-sleep);
+**`0 < loop_sleep_s ≤ MAX-LOOP-SLEEP-S`** when present (always-on; `loop_sleep_s` is
+optional — omitted leaves the stored value / default).
 
 Always-on graceful caps (seconds, `src/supervisor.toit` constants; bound the loop, feed the watchdog):
 
@@ -52,7 +61,7 @@ Always-on graceful caps (seconds, `src/supervisor.toit` constants; bound the loo
 | `STOP-CAP-S` | 10 | awaiting a wedged payload's stop |
 | `LINK-CAP-S` | 15 | (watchdog budget pad only — Approach A holds `net.open`) |
 | `WD-MARGIN-S` | 30 | slack beyond worst-case feed gap |
-| `WD-TIMEOUT-MS` | **165 000** | = (`60`+`15`+`30`+`10`+`20`+`30`) × 1000 — derived, never magic |
+| watchdog budget (ms) | **165 000** at default | runtime `watchdog-budget-ms loop_sleep_s …` = (`loop_sleep_s`+`15`+`30`+`10`+`20`+`30`) × 1000 — derived once at boot, never magic; `60 s → 165 000`, ceiling `600 s → 705 000` |
 
 ---
 
@@ -151,12 +160,13 @@ whole-process backstop.
     │           │    │  +FLUSH-  │  sleep_s   │   │          │ sleep_s
     │           │    │  CAP      │  (60s)     │   │          │ (60s)  │
     │           │
-    │  net.open (persistent link), watchdog-init(WD-TIMEOUT-MS=165s),
+    │  net.open (persistent link), watchdog-init(budget=165s @ 60s default),
     │  install WatchdogService, start run-loop payloads, arm wakes
     │
     └◄── window period = work(≤ POLL-CAP + FLUSH-CAP)  +  loop_sleep_s ──►
                                                           (the always-on cadence:
-                                                           LOOP-SLEEP-S, 60s)
+                                                           loop_sleep_s from NVS,
+                                                           default 60s, read at boot)
 ```
 
 ### Execution flow (`run-always-on` — never returns)
@@ -164,7 +174,7 @@ whole-process backstop.
 ```
  STEP                                                          TIME BOUND
  ─────────────────────────────────────────────────────────    ─────────────────────
- watchdog-init(WD-TIMEOUT-MS)                                  budget = 165 000 ms
+ loop_sleep_s := NVS (default 60) · watchdog-init(budget)      budget = 165 000 ms @ 60s
  net.open  (one ref held for the loop's lifetime)              persistent (no re-assoc)
  install WatchdogService provider (holds payload handles)
  start run-loop payloads (managed) · arm GPIO wakes · track
@@ -184,15 +194,19 @@ whole-process backstop.
  ║    per-stream telemetry flush, gated by every_s         ║   (data-plane cadence,
  ║    (print / log / telemetry — independent of poll)      ║    NOT loop_sleep_s)
  ║    │                                                    ║
- ║  sleep loop_sleep_s  ───────────────────────────────────╫─► (LOOP-SLEEP-S const, 60s)
+ ║  sleep loop_sleep_s  ───────────────────────────────────╫─► (NVS value read at boot,
+ ║                                                         ║    default 60s)
  ╚═════════════════════════════════════════════════════════╝
 ```
 
 **Watchdog budget is derived, not magic.** The watchdog is fed once per loop, so
 its timeout must exceed the longest legitimate gap between feeds — a full window
-sleep (`loop_sleep_s`) plus every per-step cap plus margin:
-`WD-TIMEOUT-MS = (LOOP-SLEEP-S + LINK-CAP-S + POLL-CAP-S + STOP-CAP-S + FLUSH-CAP-S + WD-MARGIN-S) × 1000`.
-If you raise the always-on cadence or any cap, this recomputes automatically.
+sleep (`loop_sleep_s`) plus every per-step cap plus margin. The supervisor derives it
+at boot from the stored cadence via the pure `node_config.watchdog-budget-ms` helper:
+`(loop_sleep_s + LINK-CAP-S + POLL-CAP-S + STOP-CAP-S + FLUSH-CAP-S + WD-MARGIN-S) × 1000`
+(`60 s → 165 000`; ceiling `MAX-LOOP-SLEEP-S` `600 s → 705 000`). A `set-mode` change to
+`loop_sleep_s` re-derives the budget on the **next reboot** (step 1 / Option A), so a
+longer cadence can never trip the watchdog.
 
 **Control plane vs data plane.** Every loop the node *polls* (fetch commands +
 report) once per `loop_sleep_s`. Telemetry *ships* on its own `every_s`
@@ -230,7 +244,8 @@ reflash.
 | Config keys, resolver, validate/apply, echo builder | `src/node_config.toit` |
 | `node_config` echo block in the report body | `src/report.toit` (`build-report --node-config`) |
 | Command decode (`set-mode`, `set-name`, …) | `src/node_command.toit` |
-| Always-on caps + derived watchdog budget | `src/supervisor.toit` constants (lines ~40–77) |
+| Always-on per-step caps | `src/supervisor.toit` constants (`POLL-CAP-S` … `WD-MARGIN-S`) |
+| `loop_sleep_s` knob + pure `watchdog-budget-ms` helper | `src/node_config.toit` |
 
 > Design rationale and the cross-repo (porta) contract:
 > `docs/specs/2026-06-08-node-config-ownership-design.md` and

@@ -32,11 +32,14 @@ A deliberate image hot-swap is **not** a fault: the swap path starts the new ima
 
 ### Hardware watchdog — whole-process backstop
 
-In always-on mode the supervisor arms the ESP32 hardware watchdog
-(`esp32.watchdog-init --ms=WD-TIMEOUT-MS`) and feeds it once per loop iteration
-(`esp32.watchdog-reset`). If the supervisor loop itself hangs, the chip resets. `WD-TIMEOUT-MS`
-is **derived** (165 s = the sum of every per-step cap + margin), not a magic number — so a
-legitimately slow window never trips it, but a true hang does.
+In always-on mode the supervisor arms the ESP32 hardware watchdog (`esp32.watchdog-init`)
+and feeds it once per loop iteration (`esp32.watchdog-reset`). If the supervisor loop itself
+hangs, the chip resets. The budget is **derived**, not a magic number: at boot the supervisor
+computes it from the current `loop_sleep_s` via the pure `node_config.watchdog-budget-ms`
+helper — the sleep plus every per-step cap plus margin (default `60 s → 165 s`). The settable
+`loop_sleep_s` (max `MAX-LOOP-SLEEP-S` = 600 s) bounds the worst case at `600 s → 705 s`; a
+`set-mode` change re-derives the budget on the **next reboot** (step 1 / Option A), so a longer
+cadence never trips the watchdog. A legitimately slow window never trips it; a true hang does.
 
 ## Timing caps (`src/supervisor.toit`)
 
@@ -46,11 +49,11 @@ legitimately slow window never trips it, but a true hang does.
 | `DEFAULT-MIN-AWAKE-S` | 5 s | default deep-sleep awake floor (NVS `min_awake_s`) |
 | `DEFAULT-MAX-AWAKE-S` | 20 s | default deep-sleep awake ceiling (NVS `max_awake_s`) |
 | `REBOOT-DELAY` | 250 ms | deep-sleep used to effect a commanded reboot |
-| `LOOP-SLEEP` | 60 s | always-on loop sleep |
+| `loop_sleep_s` (NVS) | 60 s default, max 600 s | always-on loop sleep / check-in cadence (`set-mode --sleep`) |
 | `POLL-CAP` | 30 s | cap on `poll-and-reconcile` per window |
 | `FLUSH-CAP` | 20 s | cap on telemetry flush per window |
 | `STOP-CAP` | 10 s | cap on stopping a payload |
-| `WD-TIMEOUT-MS` | 165 s | hardware watchdog (derived) |
+| watchdog budget | 165 s @ 60 s (705 s @ 600 s) | hardware watchdog (derived at boot via `watchdog-budget-ms`) |
 
 ## Reset attribution
 

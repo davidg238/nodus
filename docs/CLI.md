@@ -53,7 +53,7 @@ suffix, e.g. `30m`, `1h`, `7d`.
 ```
 nodus                       [--server]
 ├── run <app.toit>          -d* --name --lifecycle --trigger --runlevel --force -v
-├── mode <always-on|deep-sleep>  -d* --max-awake --max-asleep --min-awake
+├── mode <always-on|deep-sleep>  -d* --sleep --max-awake --max-asleep --min-awake
 ├── rename                  -d* --name*
 ├── monitor                 -d* --since --kind -f/--follow --no-decode
 ├── panic
@@ -95,7 +95,10 @@ Set the node's power mode. This is the atomic `set-mode` command — power mode 
 node-wide setting, configured separately from any deploy (never at `nodus run` time). The
 command waits for the node to converge (its reported config matches) and confirms.
 
-- **`always-on`** takes no knobs — the keeper runs a continuous supervised loop.
+- **`always-on`** runs a continuous supervised loop. `--sleep` (optional) sets the loop
+  sleep / control-plane check-in cadence (node default 60 s, max 600 s); omitted leaves the
+  stored value. A change applies on the node's **next reboot** (the loop reads it at boot),
+  so follow with a reboot to apply it immediately.
 - **`deep-sleep`** requires both `--max-awake` and `--max-asleep` (the awake ceiling and
   the sleep cadence); `--min-awake` is optional (node default 5 s).
 
@@ -105,12 +108,14 @@ Durations are jag-style: a bare integer (seconds) or an integer with a `s`/`m`/`
 | Flag | Type | Default | Req | Meaning |
 |------|------|---------|-----|---------|
 | `-d, --device` | string | — | ✅ | node name or MAC |
+| `--sleep` | duration | node default `60s` (max `600s`) | | always-on loop sleep / check-in cadence |
 | `--max-awake` | duration | — | ✅ (deep-sleep) | cap on awake time per wake |
 | `--max-asleep` | duration | — | ✅ (deep-sleep) | deep-sleep cadence (sleep duration) |
 | `--min-awake` | duration | node default `5s` | | awake floor per wake |
 
 ```bash
 nodus mode always-on -d <node>
+nodus mode always-on -d <node> --sleep 5m     # set the always-on check-in cadence
 nodus mode deep-sleep -d <node> --max-awake 20s --max-asleep 5m
 ```
 
