@@ -6,7 +6,7 @@ import .inventory show Inventory InstalledApp
 
 /**
 Builds the report body as a JSON object {"apps":{name:{crc,runlevel,lifecycle,triggers}},
-  "config":{app:{key:value}}, "health":{uptime_us,wakes,reset,reset_code}, "chip":..., "sdk":...,
+  "config":{app:{key:value}}, "health":{uptime_us,wakes,reset,reset_code,poll_timeouts}, "chip":..., "sdk":...,
   "node_config":{...} (boot/on-change only)}.
   $config is the node's applied per-app config blob (see device/config_store.toit); it
   defaults to empty. Carries no per-app logs and is bounded by the app/config count.
@@ -15,14 +15,17 @@ Builds the report body as a JSON object {"apps":{name:{crc,runlevel,lifecycle,tr
   software, external, watchdog, panic, brownout, unknown) so the gateway can tell a
   watchdog/panic/brownout reset from a normal boot without knowing platform enums;
   $reset-code is the raw platform code (esp32 RESET-* int) alongside it, diagnostic only —
-  the gateway records but never interprets it. $node-config is the effective node-config
-  echo block — included only on cold boot and on config change so the gateway can persist,
-  display it, and derive liveness; omitted (null) on steady-state reports. The node does
-  the platform→vocabulary mapping (see reset_category.toit). The top-level "chip"
-  ($system.architecture) and "sdk" ($system.vm-sdk-version) keys carry the firmware
-  identity the gateway uses to guard SDK-matched image deploys.
+  the gateway records but never interprets it. $poll-timeouts is the cumulative count of
+  expected gateway-window transients (deadline / TFTP retry exhaustion) that were degraded
+  to WARN since boot; always-on loop callers pass the live counter, deep-sleep callers pass
+  the default 0 (a failed deep-sleep poll never reaches report delivery). $node-config is
+  the effective node-config echo block — included only on cold boot and on config change so
+  the gateway can persist, display it, and derive liveness; omitted (null) on steady-state
+  reports. The node does the platform→vocabulary mapping (see reset_category.toit). The
+  top-level "chip" ($system.architecture) and "sdk" ($system.vm-sdk-version) keys carry
+  the firmware identity the gateway uses to guard SDK-matched image deploys.
 */
-build-report inventory/Inventory --config/Map={:} --uptime-us/int --wakes/int --reset/string --reset-code/int --node-config/Map?=null -> ByteArray:
+build-report inventory/Inventory --config/Map={:} --uptime-us/int --wakes/int --reset/string --reset-code/int --poll-timeouts/int=0 --node-config/Map?=null -> ByteArray:
   apps := {:}
   inventory.apps.do: | name/string a/InstalledApp |
     apps[name] = {
@@ -34,7 +37,7 @@ build-report inventory/Inventory --config/Map={:} --uptime-us/int --wakes/int --
   obj := {
     "apps": apps,
     "config": config,
-    "health": {"uptime_us": uptime-us, "wakes": wakes, "reset": reset, "reset_code": reset-code},
+    "health": {"uptime_us": uptime-us, "wakes": wakes, "reset": reset, "reset_code": reset-code, "poll_timeouts": poll-timeouts},
     "chip": system.architecture,
     "sdk": system.vm-sdk-version,
   }

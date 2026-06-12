@@ -26,10 +26,16 @@ main:
   // health.reset is the neutral category; health.reset_code the raw esp32 code (6 = task-watchdog).
   expect-equals "watchdog" obj["health"]["reset"]
   expect-equals 6 obj["health"]["reset_code"]
+  // health.poll_timeouts: cumulative gateway-window timeouts since boot (#16); default 0.
+  expect-equals 0 obj["health"]["poll_timeouts"]
   // report_interval retired from health; node_config omitted unless explicitly built.
   expect-not (obj["health"].contains "report_interval")
   expect-not (obj.contains "node_config")
   expect-structural-equals {:} obj["config"]
+
+  // poll_timeouts threads through when the caller passes a count (always-on loop).
+  with-timeouts := json.decode (build-report inv --uptime-us=1 --wakes=2 --reset="power-on" --reset-code=1 --poll-timeouts=3)
+  expect-equals 3 with-timeouts["health"]["poll_timeouts"]
 
   // The report carries the firmware identity (chip + sdk) as non-empty strings.
   // Exact values move with the host VM/toolchain, so assert presence and shape only.
