@@ -116,7 +116,8 @@ Builds the effective-config echo block for the report.
 Per-mode schema: a deep-sleep node echoes its awake windows and `max_asleep_s`;
   an always-on node echoes `loop_sleep_s`. $name is omitted when null (unnamed
   node). $cadence-s is the value to echo — a deep-sleep node's max_asleep_s (from
-  NVS $MAX-ASLEEP-KEY) or an always-on node's loop_sleep_s (the LOOP-SLEEP-S const).
+  NVS $MAX-ASLEEP-KEY) or an always-on node's loop_sleep_s (from NVS $LOOP-SLEEP-KEY,
+  defaulting to $DEFAULT-LOOP-SLEEP-S).
 */
 build-node-config --mode/string --cadence-s/int --min-awake-s/int --max-awake-s/int --name/string? -> Map:
   cfg/Map := ?

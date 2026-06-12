@@ -50,8 +50,6 @@ A commanded `reboot` powers down for this brief interval and wakes via a full re
 */
 REBOOT-DELAY ::= Duration --ms=250
 
-/** Always-on loop sleep: the `sleep` leg at the end of each northbound window (seconds). */
-LOOP-SLEEP-S ::= 60
 /**
 Per-step graceful caps inside the always-on loop (seconds).
   LINK-CAP-S is not used as a per-window timeout (Approach A holds net.open); it pads
@@ -65,16 +63,14 @@ FLUSH-CAP-S ::= 20
 STOP-CAP-S ::= 10
 /** HW-watchdog margin beyond the worst-case feed gap (seconds). */
 WD-MARGIN-S ::= 30
-/**
-Derived: the HW watchdog is fed once per loop iteration, so its timeout must exceed
-  the longest legitimate gap between feeds — a full window's sleep plus every per-step
-  cap (including a single payload stop) — plus margin. Never a magic number.
-*/
-WD-TIMEOUT-MS ::= (LOOP-SLEEP-S + LINK-CAP-S + POLL-CAP-S + STOP-CAP-S + FLUSH-CAP-S + WD-MARGIN-S) * 1000
+// The HW watchdog is fed once per loop iteration, so its timeout must exceed the longest
+//   legitimate gap between feeds — a full loop sleep plus every per-step cap (including a
+//   single payload stop) plus margin. The loop sleep is now the settable, NVS-stored
+//   `loop_sleep_s` (Option A: read once at run-always-on start), so the budget is a runtime
+//   value derived via $watchdog-budget-ms — never a magic number.
 POLL-CAP ::= Duration --s=POLL-CAP-S
 STOP-CAP ::= Duration --s=STOP-CAP-S
 FLUSH-CAP ::= Duration --s=FLUSH-CAP-S
-LOOP-SLEEP ::= Duration --s=LOOP-SLEEP-S
 
 /** NVS bucket + keys for persistent node-local state. */
 BUCKET-NAME ::= "porta"
@@ -197,7 +193,11 @@ Passing `--cold` marks a cold boot (empty inventory); the node includes its effe
   echo (`node_config`) in the report on a cold boot or after a config-changing command
   (set-mode, set-name), and omits it on steady-state wakes.
 */
-poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string max-asleep-s/int store/ScheduleStore gw/GatewayConfig --cold/bool -> int:
+// $loop-sleep-s is the always-on cadence currently *in effect* (the value run-always-on read
+//   at boot under Option A), passed so the config echo reports what the node is actually doing
+//   rather than a freshly-stored loop_sleep_s that won't take effect until the next reboot.
+//   null (the deep-sleep / cold-boot callers) → fall back to the stored value.
+poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string max-asleep-s/int store/ScheduleStore gw/GatewayConfig --cold/bool --loop-sleep-s/int?=null -> int:
   print "supervisor: polling $gw.host:$gw.port as id=$id"
   client/GatewayClient := (WifiTransport --host=gw.host --port=gw.port).connect
   try:
@@ -276,7 +276,9 @@ poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string max-aslee
     node-config/Map? := null
     if cold or config-changed:
       windows := resolve-awake-windows (bucket.get MIN-AWAKE-KEY --if-absent=: null) (bucket.get MAX-AWAKE-KEY --if-absent=: null)
-      cadence-s := power-mode == POWER-MODE-ALWAYS-ON ? LOOP-SLEEP-S : max-asleep-s
+      cadence-s := power-mode == POWER-MODE-ALWAYS-ON
+          ? (loop-sleep-s != null ? loop-sleep-s : (bucket.get LOOP-SLEEP-KEY --if-absent=: DEFAULT-LOOP-SLEEP-S))
+          : max-asleep-s
       node-config = build-node-config
           --mode=power-mode
           --cadence-s=cadence-s
@@ -362,13 +364,21 @@ start-installed-managed inventory/Inventory -> Map:
 /**
 Always-on supervisor: never deep-sleeps. Brings the link up once, starts payloads,
   installs the WatchdogService provider in THIS process (so it holds the Container
-  handles to restart), then loops one supervised northbound window per LOOP-SLEEP.
+  handles to restart), then loops one supervised northbound window per loop_sleep_s.
   The HW watchdog is fed each iteration as the whole-process backstop; every blocking
   call is capped with with-timeout so a slow gateway degrades into the next window.
+
+  Option A (writeable loop_sleep_s, step 1): the settable cadence is read from NVS once
+  here at start and the watchdog budget is derived from it once; a set-mode change to
+  loop_sleep_s therefore takes effect on the next reboot (commandable). The live-retune
+  variant (re-read + re-init each loop) is a later firmware step, gated on confirming
+  esp32.watchdog-init is safe to re-call mid-run.
 */
 run-always-on bucket/storage.Bucket inventory/Inventory id/string max-asleep-s/int store/ScheduleStore gw/GatewayConfig -> none:
-  print "supervisor: ALWAYS-ON (wd timeout $(WD-TIMEOUT-MS)ms)"
-  esp32.watchdog-init --ms=WD-TIMEOUT-MS
+  loop-sleep-s := bucket.get LOOP-SLEEP-KEY --if-absent=: DEFAULT-LOOP-SLEEP-S
+  wd-ms := watchdog-budget-ms loop-sleep-s --link=LINK-CAP-S --poll=POLL-CAP-S --stop=STOP-CAP-S --flush=FLUSH-CAP-S --margin=WD-MARGIN-S
+  print "supervisor: ALWAYS-ON (loop_sleep_s=$(loop-sleep-s)s, wd timeout $(wd-ms)ms)"
+  esp32.watchdog-init --ms=wd-ms
   // Persistent link (Approach A): hold one network reference for the loop's lifetime.
   // net is reference-counted, so WiFi stays associated across windows; the per-window
   // TFTPClient.open/close inside poll-and-reconcile then only adjusts the refcount —
@@ -386,7 +396,7 @@ run-always-on bucket/storage.Bucket inventory/Inventory id/string max-asleep-s/i
     esp32.watchdog-reset
     catch --trace:
       with-timeout POLL-CAP:
-        max-asleep-s = poll-and-reconcile bucket inventory id max-asleep-s store gw --cold=false
+        max-asleep-s = poll-and-reconcile bucket inventory id max-asleep-s store gw --cold=false --loop-sleep-s=loop-sleep-s
         store.last-poll-us = clock-us
     // Apply the reconcile's lifecycle deltas now (not at the next boot): hot-start newly
     // installed run-loop payloads and stop ones removed from inventory.
@@ -406,7 +416,7 @@ run-always-on bucket/storage.Bucket inventory/Inventory id/string max-asleep-s/i
             due[s] = true
             last-ship[s] = now-us
         flush-telemetry_ bucket id gw --due=due
-    sleep LOOP-SLEEP
+    sleep (Duration --s=loop-sleep-s)
 
 /**
 Converges the running run-loop ("managed") payloads with the inventory after a reconcile,
