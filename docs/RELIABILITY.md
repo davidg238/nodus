@@ -90,6 +90,13 @@ raw trace) while still printing to serial. The gateway stores it; decode it with
 [`nodus panic`](CLI.md) (`jag decode`). See [PANIC-REPORTING.md](PANIC-REPORTING.md) for the
 full path. The [`oom`](../examples/oom/) example injects this fault on demand.
 
+Note: the supervisor's own gateway-window catch sites distinguish *expected* transients —
+a `with-timeout` deadline (`DEADLINE_EXCEEDED`) or TFTP block-retry exhaustion — from genuine
+bugs. Expected transients degrade to a `log.warn` and increment `health.poll_timeouts` (a
+cumulative-since-boot counter in the report's `health` block) rather than shipping as
+`kind:"panic"`. Genuine uncaught exceptions from any process, including unexpected supervisor
+errors, still ship as `kind:"panic"` (#16).
+
 ## Telemetry delivery is best-effort
 
 Telemetry lives in a bounded RAM ring (`TelemetryBuffer`) that **deep-sleep wipes**. It is
