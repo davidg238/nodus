@@ -19,7 +19,7 @@ import .report show build-report
 import .reset_category show reset-for-report
 import .image_writer show ImageStreamWriter
 import .flash_image show ContainerImageInstaller
-import .transport show WifiTransport GatewayClient
+import .transport show WifiTransport GatewayClient transient-gateway-error
 import .schedule_store show ScheduleStore clock-us
 import .telemetry_buffer show TelemetryBuffer
 import .print_ring show PrintRing
@@ -120,10 +120,14 @@ main:
   cold := inventory.apps.is-empty
   poll-due := cold or (now - store.last-poll-us) >= (max-asleep-s * 1_000_000)
   if poll-due:
-    // Never strand the node awake on a transient failure: trace and still sleep.
-    catch --trace:
+    // Never strand the node awake on a transient failure: degrade and still sleep. A
+    // failed poll delivers no report, so there is no counter to thread here —
+    // classification only stops the kind:"panic" blob (#16).
+    poll-e := catch --trace=(: | ex _ | not transient-gateway-error ex):
       max-asleep-s = poll-and-reconcile bucket inventory id max-asleep-s store gw --cold=cold
       store.last-poll-us = now
+    if poll-e != null and transient-gateway-error poll-e:
+      log.warn "poll failed on gateway timeout" --tags={"err": "$poll-e"}
 
   power-mode := bucket.get MODE-KEY --if-absent=: POWER-MODE-DEEP-SLEEP
   if power-mode == POWER-MODE-ALWAYS-ON:
@@ -197,7 +201,9 @@ Passing `--cold` marks a cold boot (empty inventory); the node includes its effe
 //   at boot under Option A), passed so the config echo reports what the node is actually doing
 //   rather than a freshly-stored loop_sleep_s that won't take effect until the next reboot.
 //   null (the deep-sleep / cold-boot callers) → fall back to the stored value.
-poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string max-asleep-s/int store/ScheduleStore gw/GatewayConfig --cold/bool --loop-sleep-s/int?=null -> int:
+// $poll-timeouts is the always-on loop's cumulative transient-timeout count, echoed in the
+//   report's health block; deep-sleep callers omit it (a failed poll never reports).
+poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string max-asleep-s/int store/ScheduleStore gw/GatewayConfig --cold/bool --loop-sleep-s/int?=null --poll-timeouts/int=0 -> int:
   print "supervisor: polling $gw.host:$gw.port as id=$id"
   client/GatewayClient := (WifiTransport --host=gw.host --port=gw.port).connect
   try:
@@ -290,7 +296,7 @@ poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string max-aslee
           --min-awake-s=windows.min-s
           --max-awake-s=windows.max-s
           --name=(bucket.get NAME-KEY --if-absent=: null)
-    body := build-report inventory --config=(load-config bucket) --uptime-us=clock-us --wakes=store.wakes --reset=reset --reset-code=reset-code --node-config=node-config
+    body := build-report inventory --config=(load-config bucket) --uptime-us=clock-us --wakes=store.wakes --reset=reset --reset-code=reset-code --poll-timeouts=poll-timeouts --node-config=node-config
     client.put "report?id=$id" body
     print "supervisor: reported $(inventory.apps.size) app(s)"
     // Clear the one-shot marker only after the report carrying "software" has landed, so a
@@ -397,17 +403,24 @@ run-always-on bucket/storage.Bucket inventory/Inventory id/string max-asleep-s/i
   managed.do: | name/string c/containers.Container | wd.track name c.gid
 
   last-ship := {"print": 0, "log": 0, "telemetry": 0}
+  poll-timeouts := 0
   while true:
     esp32.watchdog-reset
-    catch --trace:
+    // Trace only unexpected errors; an expected gateway transient (outage / WiFi
+    // stall) degrades into the next window as a WARN + poll_timeouts tick (#16).
+    poll-e := catch --trace=(: | ex _ | not transient-gateway-error ex):
       with-timeout POLL-CAP:
-        max-asleep-s = poll-and-reconcile bucket inventory id max-asleep-s store gw --cold=false --loop-sleep-s=loop-sleep-s
+        max-asleep-s = poll-and-reconcile bucket inventory id max-asleep-s store gw --cold=false --loop-sleep-s=loop-sleep-s --poll-timeouts=poll-timeouts
         store.last-poll-us = clock-us
+    if poll-e != null and transient-gateway-error poll-e:
+      poll-timeouts++
+      log.warn "poll window timed out" --tags={"err": "$poll-e"}
     // Apply the reconcile's lifecycle deltas now (not at the next boot): hot-start newly
     // installed run-loop payloads and stop ones removed from inventory.
     reconcile-managed_ wd managed inventory
     sweep-watchdog wd managed inventory
-    catch --trace:
+    flush-transient := false
+    flush-e := catch --trace=(: | ex _ | not transient-gateway-error ex):
       with-timeout FLUSH-CAP:
         now-us := clock-us
         policy := load-forward-policy bucket
@@ -420,7 +433,15 @@ run-always-on bucket/storage.Bucket inventory/Inventory id/string max-asleep-s/i
           if stream-due policy[s] --now-us=now-us --last-us=last-ship[s]:
             due[s] = true
             last-ship[s] = now-us
-        flush-telemetry_ bucket id gw --due=due
+        flush-transient = flush-telemetry_ bucket id gw --due=due
+    // Count once: a TFTP transient inside the flush surfaces via flush-transient (flush
+    // already WARNed); an expired FLUSH-CAP re-throws out of flush's internal catch and
+    // surfaces as flush-e — never both.
+    if flush-e != null and transient-gateway-error flush-e:
+      poll-timeouts++
+      log.warn "flush window timed out" --tags={"err": "$flush-e"}
+    else if flush-transient:
+      poll-timeouts++
     sleep (Duration --s=loop-sleep-s)
 
 /**
@@ -601,14 +622,18 @@ Drains the telemetry rings (a client call to the spawned provider) and ships the
   subset the resolved forwarding policy makes eligible as a JSONL "data?id=" WRQ.
 The rings are always drained (bounded RAM); only policy-eligible entries ship, and
   the FATAL/panic must-deliver subset always does. The radio is brought up only when
-  something is eligible — an all-off node stays dark. Best-effort: any failure is
-  traced and the node still proceeds to sleep.
+  something is eligible — an all-off node stays dark. Best-effort: an unexpected failure
+  is traced; an expected gateway transient (deadline / TFTP retry exhaustion, see
+  $transient-gateway-error) is degraded to a WARN and reported via the return value.
 The optional $due map is the always-on per-stream cadence gate: when non-null, an
   entry whose stream key is absent from $due is held back this window (panic and any
   non-stream entry always pass). Deep-sleep passes no $due and coalesces every wake.
+Returns whether an expected gateway transient was degraded here. An expired OUTER
+  deadline (the always-on FLUSH-CAP) re-throws out of this internal catch by SDK catch
+  semantics, so the always-on caller — not this function — counts that case.
 */
-flush-telemetry_ bucket/storage.Bucket id/string gw/GatewayConfig --due/Map?=null -> none:
-  catch --trace:
+flush-telemetry_ bucket/storage.Bucket id/string gw/GatewayConfig --due/Map?=null -> bool:
+  e := catch --trace=(: | ex _ | not transient-gateway-error ex):
     tclient := TelemetryServiceClient
     tclient.open
     entries := []
@@ -617,15 +642,20 @@ flush-telemetry_ bucket/storage.Bucket id/string gw/GatewayConfig --due/Map?=nul
     finally:
       tclient.close
     policy := load-forward-policy bucket
-    shippable := entries.filter: | e/Map |
-      s := stream-of-entry_ e
+    shippable := entries.filter: | entry/Map |
+      s := stream-of-entry_ entry
       cadence-ok := (due == null) or (s == null) or (due.contains s)
-      (should-ship e policy) and cadence-ok
-    if shippable.is-empty: return
-    body := build-data-body shippable
-    gw-client := (WifiTransport --host=gw.host --port=gw.port).connect
-    try:
-      gw-client.put "data?id=$id" body
-      print "supervisor: shipped $(shippable.size) telemetry entr(ies)"
-    finally:
-      gw-client.close
+      (should-ship entry policy) and cadence-ok
+    if not shippable.is-empty:
+      body := build-data-body shippable
+      gw-client := (WifiTransport --host=gw.host --port=gw.port).connect
+      try:
+        gw-client.put "data?id=$id" body
+        print "supervisor: shipped $(shippable.size) telemetry entr(ies)"
+      finally:
+        gw-client.close
+  if e == null: return false
+  if transient-gateway-error e:
+    log.warn "telemetry flush hit gateway timeout" --tags={"err": "$e"}
+    return true
+  return false
