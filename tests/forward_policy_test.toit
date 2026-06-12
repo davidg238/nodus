@@ -84,13 +84,23 @@ main:
   expect (should-ship {"kind": "log", "text": "log: dropped 2"} ondefault)
   expect-not (should-ship {"kind": "log", "text": "log: dropped 2"} off)
 
-  // Persistence round-trip over a RAM bucket (deep-sleep-surviving NVS analogue).
+  // #13 regression — the always-on forward gate MUST survive a reset (deep-sleep AND
+  // panic-reboot). The pre-(b) `set-console` gate was runtime-only, so a panic silently
+  // killed telemetry forwarding; (b) persists the resolved policy in the supervisor's
+  // storage bucket. Bucket values round-trip through `tison` for BOTH --ram and --flash
+  // (system/storage.toit: []= → tison.encode, get → tison.decode), so this --ram round-trip
+  // faithfully exercises the on-device flash serialization. HW-confirmed on fwkb 2026-06-12:
+  // gate stayed on across a commanded reboot (kept shipping telemetry post-reset).
   bucket := storage.Bucket.open --ram "porta/forward-test"
   bucket.remove FORWARD-KEY        // clean slate for a repeatable run
-  loaded := load-forward-policy bucket
-  expect-equals false loaded["telemetry"]["on"]
+  // Default (unprovisioned) gate is off — a metric must NOT ship.
+  expect-not (should-ship {"kind": "metric", "name": "pm2_5", "value": 12} (load-forward-policy bucket))
   save-forward-policy bucket (resolve-forward-policy {"telemetry": {"on": true}})
   back := load-forward-policy bucket
+  // The gate the consumer (should-ship) actually reads must still be on after the
+  // serialized round-trip — telemetry survives the reset, print stays off.
+  expect (should-ship {"kind": "metric", "name": "pm2_5", "value": 12} back)
+  expect-not (should-ship {"kind": "print", "text": "x"} back)
   expect-equals true back["telemetry"]["on"]
   expect-equals false back["print"]["on"]
   bucket.remove FORWARD-KEY
