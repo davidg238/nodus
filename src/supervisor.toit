@@ -243,6 +243,7 @@ poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string max-aslee
       else if command.is-set-forward:
         policy := resolve-forward-policy command.args
         save-forward-policy bucket policy
+        config-changed = true  // Re-echo node_config so the gateway view flips this report (#15).
         print "supervisor: forward policy updated"
       else if command.is-set:
         config := load-config bucket
@@ -296,6 +297,7 @@ poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string max-aslee
           --min-awake-s=windows.min-s
           --max-awake-s=windows.max-s
           --name=(bucket.get NAME-KEY --if-absent=: null)
+          --forward=(load-forward-policy bucket)
     body := build-report inventory --config=(load-config bucket) --uptime-us=clock-us --wakes=store.wakes --reset=reset --reset-code=reset-code --poll-timeouts=poll-timeouts --node-config=node-config
     client.put "report?id=$id" body
     print "supervisor: reported $(inventory.apps.size) app(s)"
