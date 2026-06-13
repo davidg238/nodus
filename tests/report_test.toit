@@ -43,6 +43,9 @@ main:
   expect (obj.contains "sdk")
   expect (obj["chip"] is string and obj["chip"].size > 0)
   expect (obj["sdk"] is string and obj["sdk"].size > 0)
+  // The report self-asserts its runtime family at the root: nodus is always "toit"
+  // (porta PROTOCOL.md §3 kind enum). A constant — nodus only ever builds Toit images.
+  expect-equals "toit" obj["kind"]
 
   // An empty inventory still produces a well-formed report; a normal power-on boot.
   empty := build-report Inventory.empty --uptime-us=5 --wakes=1 --reset="power-on" --reset-code=1
