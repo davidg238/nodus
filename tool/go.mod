@@ -3,7 +3,7 @@ module github.com/davidg238/nodus/tool
 go 1.26.1
 
 require (
-	github.com/davidg238/porta v0.0.0
+	github.com/davidg238/porta v0.7.2
 	github.com/modelcontextprotocol/go-sdk v1.6.1
 	github.com/spf13/cobra v1.10.2
 	go.yaml.in/yaml/v3 v3.0.4
@@ -19,5 +19,3 @@ require (
 	golang.org/x/oauth2 v0.35.0 // indirect
 	golang.org/x/sys v0.41.0 // indirect
 )
-
-replace github.com/davidg238/porta => ../../porta
