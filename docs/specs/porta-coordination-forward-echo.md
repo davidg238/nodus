@@ -56,7 +56,7 @@ block. The echo is the resolved, in-effect policy — same shape as the `set-for
 |-----|------|----------------|---------|
 | `forward.print.on` | bool | yes | print stream gate |
 | `forward.log.on` | bool | yes | log stream gate |
-| `forward.log.level` | string | when `on: true` | minimum log level token (`trace`\|`debug`\|`info`\|`warn`\|`error`\|`fatal`) |
+| `forward.log.level` | string | yes (log stream only) | minimum log level token (`trace`\|`debug`\|`info`\|`warn`\|`error`\|`fatal`); echoed for the log stream regardless of its `on` value |
 | `forward.telemetry.on` | bool | yes | telemetry stream gate |
 | `forward.*.every_s` | int | when configured | always-on per-stream flush interval, seconds |
 
@@ -79,7 +79,8 @@ That counter is reported in the `health` block:
 | `health.poll_timeouts` | int ≥ 0 | cumulative expected gateway-window transients since boot; always-on nodes only (deep-sleep failed polls deliver no report) |
 
 - The counter starts at 0 on each boot; it is not persisted across resets.
-- Always present when non-zero; may be absent or zero on a healthy, reachable node.
+- The key is **always present** in `health` (every node, every report); it reads `0` on a
+  healthy, reachable node and on deep-sleep nodes (whose default is 0).
 - Genuine unexpected errors (real bugs, novel exceptions) still ship as `kind:"panic"` FATAL
   traces — the predicate only matches the two known transient signatures.
 
@@ -97,8 +98,9 @@ The only ask: **update `PROTOCOL.md`** (porta owns this document) to add:
 - **Report schema — `node_config` block**: document the `forward` key and its per-stream shape
   (table above). Note that its presence means the operator can confirm forward-gate state from
   the stored config; absence (old firmware) means gate state is unknown.
-- **Report schema — `health` block**: add `poll_timeouts` (int, always-on only, cumulative since
-  boot). Note it is absent on deep-sleep nodes (failed polls deliver no report).
+- **Report schema — `health` block**: add `poll_timeouts` (int ≥ 0, always present, cumulative
+  since boot). Only ever non-zero on always-on nodes; deep-sleep nodes always report `0` (a
+  failed deep-sleep poll delivers no report at all, so it can't accumulate).
 
 ---
 
