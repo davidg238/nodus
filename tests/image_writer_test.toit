@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/image_writer_test.toit
 import expect show *
 import io

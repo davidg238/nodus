@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/report.toit — builds the per-wake state-report body the node PUTs to
 // the gateway (WRQ "report?id=<mac>"): observed apps + a small health struct.
 import system

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/schedule_store.toit
 import system.storage
 

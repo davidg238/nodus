@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/telemetry_service_test.toit — the drain hub.
 import expect show *
 import nodus.telemetry_buffer show TelemetryBuffer

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/node_command.toit — on-device decode of a gateway command and its
 // application to the node's goal-app map. The wire form mirrors
 // gateway/command.toit (decode only; the device never encodes commands).

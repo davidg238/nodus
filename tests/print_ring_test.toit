@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // tests/print_ring_test.toit
 import expect show *
 import nodus.print_ring show PrintRing

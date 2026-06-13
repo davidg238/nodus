@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // nodus/src/node_config.toit — the node's owned configuration surface: canonical NVS
 // keys, the awake-window resolver, atomic set-mode validate/apply, set-name apply,
 // and the effective-config echo builder. All logic here is pure (takes plain values

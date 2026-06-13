@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // Package mcp serves the nodus writable control plane over Streamable HTTP:
 // pod_deploy (compile + enqueue a pod's containers) and telemetry_tail
 // (cursor-paged reads). It is a thin adapter over tool/deploy and the porta

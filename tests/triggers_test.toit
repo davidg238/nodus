@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/triggers_test.toit
 import expect show *
 import nodus.triggers show Triggers

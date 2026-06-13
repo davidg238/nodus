@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // Package cli is the nodus dev-tool command tree (peer to jag): the Toit-specific
 // verbs (run/monitor/panic/flash) built on porta/devsdk. Neutral fleet ops
 // (scan/device/log/ping/container) stay on the `porta` binary.

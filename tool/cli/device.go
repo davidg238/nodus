@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 package cli
 
 import "github.com/spf13/cobra"

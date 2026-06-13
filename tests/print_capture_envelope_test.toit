@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // tests/print_capture_envelope_test.toit — promotes the gating spike to a checked-in
 // test. The supervisor's hub provides the SDK Print/Log services at PREFERRED-STRONGLY
 // so other containers' print/log funnel into its rings. Here the MAIN process installs

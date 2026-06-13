@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // Package deploy is the shared compile→install core behind both `nodus run`
 // (single container) and the MCP pod_deploy tool (N containers). It runs the
 // SDK guard once, then deploys each container best-effort, returning structured

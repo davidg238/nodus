@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // tests/transport_test.toit — pure gateway-error classification (issue #16).
 import expect show *
 import nodus.transport show transient-gateway-error

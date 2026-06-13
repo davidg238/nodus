@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // Package pod parses the nodus pod-spec subset (the Artemis pod-specification
 // format, restricted to runtime-deployable fields) into a typed, validated Pod.
 // Flash-time fields (connections, firmware-envelope, partitions, max-offline)

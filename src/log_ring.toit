@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // src/log_ring.toit — a bounded in-RAM ring of leveled log records (and panics)
 // for one wake window. Lives in the spawned hub process; drained once per wake.
 import log.level show WARN-LEVEL ERROR-LEVEL

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // tool/cli/decode_url.go
 package cli
 

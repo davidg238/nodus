@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/olympic.toit — the "olympic" trimmed mean used by run-once sampling payloads.
 /**
 Returns the trimmed mean of $values: drop the single highest and single lowest

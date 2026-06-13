@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/telemetry_codec_test.toit
 import expect show *
 import encoding.json

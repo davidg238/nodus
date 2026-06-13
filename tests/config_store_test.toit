@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/config_store_test.toit
 import encoding.tison
 import expect show *

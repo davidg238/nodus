@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // Induced OUT-OF-MEMORY panic — exercises `nodus panic` under the most stressful
 // failure: heap exhaustion. The payload allocates ~64 KB blocks until its process
 // heap is exhausted and the runtime throws ALLOCATION_FAILED. Because the payload

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // tests/forward_policy_drain_test.toit — policy gate over a real drain hub (in-process).
 import expect show *
 import nodus.telemetry_buffer show TelemetryBuffer

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/control_service_test.toit
 import expect show *
 import nodus.control_service show ControlServiceClient ControlServiceProvider

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // src/forward_policy.toit — pure forwarding-policy logic for the set-forward verb.
 // Resolves a set-forward args map into a canonical, NVS-storable policy and decides
 // per-entry shipping eligibility. The supervisor owns persistence + the gate; this

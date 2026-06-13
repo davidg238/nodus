@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/image_writer.toit
 import crypto.crc
 import io

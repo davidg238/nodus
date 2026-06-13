@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // tests/schedule_store_test.toit
 import expect show *
 import system.storage

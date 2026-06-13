@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // tests/trace_service_test.toit
 import expect show *
 import encoding.base64

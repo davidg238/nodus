@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/node_id.toit — the node's stable identity for ?id=<mac> requests.
 
 /**

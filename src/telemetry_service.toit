@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/telemetry_service.toit — the device-wide telemetry API + the drain hub.
 // Payload apps open a TelemetryServiceClient and call `report` for metrics; the
 // provider (spawned by the supervisor) buffers them in the metric ring. The same

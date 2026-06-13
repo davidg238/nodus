@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/inventory.toit
 import uuid
 import .goal_state show GoalState App LIFECYCLE-RUN-ONCE

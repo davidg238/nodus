@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/telemetry_codec.toit — encodes telemetry entries as JSONL (one entry per
 // line) for the data?id= WRQ. JSONL keeps the device side streaming (encode one
 // entry at a time) and the gateway side bounded (decode + insert one line at a time).

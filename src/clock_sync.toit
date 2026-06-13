@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // src/clock_sync.toit — keeps the device real-time clock credible so absolute event
 // timestamps (e.g. a deferred door close replayed on the next wake) mean something. On a
 // cold boot the ESP32 RTC starts at the 1970 epoch and then free-runs across deep-sleep

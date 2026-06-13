@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // nodus/src/gateway_config.toit — resolves the provisioned gateway address from the
 // nested `porta` firmware-config group into a validated GatewayConfig.
 //

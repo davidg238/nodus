@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // examples/clock/clock_format_test.toit
 import expect show *
 import .clock_format show weekday-name format-time format-date seconds-to-next-minute

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/triggers.toit
 /**
 Artemis-compatible container triggers, parsed from a goal-state trigger map of

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/chatty.toit — a test payload that emits telemetry each run, to verify the
 // M2 up-path end to end. Exercises every scalar value type (bool/string/int/float)
 // plus a log line, so `gateway monitor` shows the full typed surface. Install it via

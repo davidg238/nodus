@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/control_service.toit — the device-wide config (setpoints) read API.
 // A payload app opens a ControlServiceClient and calls `get <its-app-name> <key>`.
 // The provider (spawned by the supervisor) answers from a config map supplied by a

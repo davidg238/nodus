@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/reset_category.toit — maps an esp32 platform reset code onto the neutral,
 // hardware-agnostic reset-category vocabulary the gateway records. Kept separate from
 // the esp32 read so the mapping is pure and host-testable; the supervisor reads

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Ekorau LLC
 # nodus/host/build-envelope.sh — builds a no-jaguar firmware envelope whose sole
 # boot container is the Porta supervisor.
 #

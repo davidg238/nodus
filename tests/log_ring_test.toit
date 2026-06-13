@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // tests/log_ring_test.toit
 import expect show *
 import log.level show WARN-LEVEL ERROR-LEVEL FATAL-LEVEL INFO-LEVEL

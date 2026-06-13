@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // The trivial payload container delivered over TFTP in the smoke test.
 // jag compiles this; the host capture sink saves the relocated image that
 // `jag run hello.toit` would PUT. The loader then delivers + runs it, and this

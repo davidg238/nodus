@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 import expect show *
 import nodus.gateway_config show GatewayConfig resolve-gateway-config DEFAULT-PORT
 

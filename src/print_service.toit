@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // src/print_service.toit — the supervisor-side capture of the SDK PrintService.
 // Installing this at PRIORITY-PREFERRED-STRONGLY makes every container's vanilla
 // `print` funnel here; the impl tees to UART via the low-level `print_` (which is

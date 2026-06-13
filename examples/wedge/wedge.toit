@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // examples/wedge/wedge.toit — WATCHDOG wedge payload, run-loop. Exercises the
 // supervisor's WatchdogService restart path (the run-loop analog of examples/oom for
 // the panic path): registers a short liveness deadline, then deliberately goes silent

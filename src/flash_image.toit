@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/flash_image.toit
 import system.containers
 import uuid

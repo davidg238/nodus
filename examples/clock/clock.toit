@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // examples/clock/clock.toit — loop-forever digital clock on the fw_keyboard TFT.
 // The time shows in a large monospace font with the date at half size centered below it,
 // updated once a minute by REPLACING the Label text in place: only the changed text's dirty

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // examples/clock/clock_format.toit — pure formatting + cadence for the digital clock.
 // No hardware and no clock reads here, so it is host-testable: clock.toit injects the
 // broken-out Time.now.local fields and the current second.

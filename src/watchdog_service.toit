@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/watchdog_service.toit — the device-wide payload-liveness API. A run-loop
 // payload opens a WatchdogServiceClient, calls `register` once and `checkin`
 // periodically. The provider (installed by the supervisor in its MAIN process, so it

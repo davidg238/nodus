@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/telemetry_buffer_test.toit — the metric ring.
 import expect show *
 import nodus.telemetry_buffer show TelemetryBuffer

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // src/trace_service.toit — forwards uncaught payload exceptions ("panics") as
 // protected FATAL log records. Registered in the supervisor's remoting process;
 // the Toit system routes every process's trace here. The drain emits

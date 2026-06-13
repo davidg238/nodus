@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/goal_state.toit
 import encoding.json
 import .triggers show Triggers

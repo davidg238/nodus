@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/config_store.toit — the node's per-app config (setpoints) store. The
 // config is one NVS blob: {appName: {key: value}}, separate from the goal/triggers
 // plane. The supervisor writes it when a `set` command is drained; the

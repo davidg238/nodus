@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/goal_state_test.toit
 import expect show *
 import encoding.json as json-lib

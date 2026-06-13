@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/watchdog_registry.toit — pure liveness bookkeeping for managed run-loop
 // payloads. No device dependencies: the clock is passed in (now-us) so the logic is
 // host-testable. The WatchdogServiceProvider wraps this behind a mutex; the supervisor

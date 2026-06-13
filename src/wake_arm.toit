@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/wake_arm.toit — pure decision for the single ext1 deep-sleep wake arming. The
 // supervisor reads each declared wake pin's current level on device and calls this to
 // decide the one ext1 mode + mask; esp32.enable-external-wakeup stays on-device.

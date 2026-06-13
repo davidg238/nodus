@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/transport.toit
 import io
 import tftp show TFTPClient

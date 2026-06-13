@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // src/log_service.toit — the supervisor-side capture of the SDK LogService.
 // Installing this at PRIORITY-PREFERRED-STRONGLY makes every container's `log.*`
 // funnel here WITH its level/tags preserved (provide Log as well as Print, else

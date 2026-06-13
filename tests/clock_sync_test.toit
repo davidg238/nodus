@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 import expect show *
 import nodus.clock_sync show needs-sync CREDIBLE-MIN-S RESYNC-AFTER-S
 

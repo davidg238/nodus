@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/telemetry_buffer.toit — the metric ring: a bounded in-RAM ring of
 // {name,value,ts?} metric entries for one wake window. Lives in the spawned hub
 // process; drained once per wake before deep-sleep. RAM-only by design.

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // Package flash orchestrates first-time serial flashing + provisioning of nodus
 // nodes. It wraps `toit tool firmware` / `jag flash` (it is not an esptool
 // reimplementation) and injects WiFi + gateway config via devsdk/provision.

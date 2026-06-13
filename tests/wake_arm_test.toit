@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // device/wake_arm_test.toit
 import expect show *
 import nodus.wake_arm show WakeArm resolve-wake-arm

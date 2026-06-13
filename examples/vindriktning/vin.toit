@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // examples/vindriktning/vin.toit — VINDRIKTNING (PM1006) air-quality payload, run-loop.
 // A reader task fills a bounded window from the (bursty) PM1006; a report task every
 // REPORT-INTERVAL ships the olympic (trimmed) mean and checks in to the supervisor's

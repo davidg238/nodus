@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 import expect show *
 import esp32
 import nodus.reset_category show reset-category reset-for-report

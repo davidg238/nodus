@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // tests/forward_policy_test.toit — pure forwarding-policy logic.
 import expect show *
 import system.storage

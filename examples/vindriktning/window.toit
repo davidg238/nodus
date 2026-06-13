@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // examples/vindriktning/window.toit — a bounded most-recent-N sample buffer. The vin
 // reader fills it from the (bursty) PM1006; the report task reads the current window.
 // Never blocks waiting for exactly N frames — oldest samples drop when full.

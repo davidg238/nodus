@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 import encoding.json
 import expect show *
 import nodus.node_command show NodeCommand apply-to-goal

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Ekorau LLC
+
 // tests/node_config_test.toit — pure config logic: awake-window resolver,
 // set-mode validation, node_config echo builder.
 import expect show *
