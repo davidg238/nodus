@@ -25,10 +25,12 @@ jobs:
       - name: Install dependencies
         shell: bash
         run: |
-          # Root package + each sub-package (tests/ and examples/* path-dep on nodus).
+          # Root package + every sub-package that has its own package.yaml
+          # (tests/ and the tracked examples path-dep on nodus). Globbed so the
+          # list can't go stale as examples are added/untracked.
           toit pkg install
-          for d in tests examples/vindriktning examples/chatty examples/control-demo; do
-            ( cd "$d" && toit pkg install )
+          for d in tests/ examples/*/; do
+            [ -f "${d}package.yaml" ] && ( cd "$d" && toit pkg install )
           done
 
       - name: Run host test suites
@@ -44,7 +46,7 @@ jobs:
         shell: bash
         run: |
           fail=0
-          for ex in vindriktning/vin chatty/chatty control-demo/control_demo hello/hello; do
+          for ex in vindriktning/vin chatty/chatty hello/hello clock/clock wedge/wedge; do
             if toit compile -s -o /tmp/b.snapshot "examples/$ex.toit" \
                && toit tool snapshot-to-image -m32 --format=binary -o /tmp/b.bin /tmp/b.snapshot; then
               echo "ok  $ex"
