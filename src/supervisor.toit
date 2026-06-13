@@ -155,6 +155,8 @@ main:
   // Drain the rings and ship whatever the resolved forwarding policy makes eligible
   // (always the FATAL/panic must-deliver subset). flush-telemetry_ early-returns
   // before radio bring-up when nothing is eligible, so an all-off node stays dark.
+  // Its transient-degraded bool return is ignored here: deep-sleep keeps no per-window
+  // poll_timeouts counter (a failed wake delivers no report anyway).
   flush-telemetry_ bucket id gw
 
   // Arm the next wake from the settled post-observe pin levels (a door that closed during
