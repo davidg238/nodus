@@ -22,10 +22,12 @@ For *how* the node works internally, see [ARCHITECTURE.md](ARCHITECTURE.md); for
   SDK — an image is relocated per chip and must match the firmware's SDK. (See the toit-exe
   skill / install docs for getting the `toit` CLI.)
 - **Go** (for building the `porta` and `nodus` binaries).
-- The **porta** repo checked out next to nodus, e.g. `~/workspaceToit/porta`.
+- The **porta** repo ([github.com/davidg238/porta](https://github.com/davidg238/porta))
+  checked out locally — e.g. `git clone https://github.com/davidg238/porta` somewhere
+  convenient.
 - A **classic ESP32** board (Xtensa) on a USB serial port (`/dev/ttyUSB0`).
-- WiFi the board and gateway share. Keep real credentials out of git — this repo stores
-  them in the gitignored [`docs/secrets.md`](secrets.md).
+- WiFi the board and gateway share. Keep real credentials out of git — e.g. in a
+  gitignored local file you read them from, never inlined into a tracked file.
 
 ---
 
