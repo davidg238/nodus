@@ -20,6 +20,17 @@ func snapshotCacheDir() string {
 	return filepath.Join(home, ".local", "state", "toit", "snapshots")
 }
 
+// SnapshotCached reports whether a retained snapshot for the given program uuid
+// is present in the decode cache, i.e. whether `jag decode` of a panic from that
+// image can symbolicate locally.
+func SnapshotCached(uuid string) bool {
+	if uuid == "" {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(snapshotCacheDir(), uuid+".snapshot"))
+	return err == nil
+}
+
 // RetainSnapshot reads the snapshot's program UUID (`toit tool snapshot uuid`)
 // and copies the snapshot into jag's decode cache as <uuid>.snapshot, so a later
 // `jag decode <blob>` for a panic from this image symbolicates locally. Returns

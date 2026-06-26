@@ -4,6 +4,7 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -105,8 +106,9 @@ func TestDecodeTempPath(t *testing.T) {
 }
 
 func TestFallbackBody(t *testing.T) {
-	s := fallbackBody("BLOB")
-	if !strings.Contains(s, "no local snapshot") || !strings.Contains(s, "jag decode BLOB") {
+	// Unparseable blob → surface the decoder's own error, plus the raw blob.
+	s := fallbackBody("BLOB", errors.New("no snapshot"))
+	if !strings.Contains(s, "jag decode failed: no snapshot") || !strings.Contains(s, "jag decode BLOB") {
 		t.Errorf("fallbackBody = %q", s)
 	}
 }

@@ -143,7 +143,7 @@ func TestRunMonitorPanicFallback(t *testing.T) {
 	if err := runMonitor(context.Background(), &out, f, fakeDecoder{ok: false}, "dev", 200, "", false, now, time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
-	if s := out.String(); !strings.Contains(s, "jag decode BLOB") || !strings.Contains(s, "no local snapshot") {
+	if s := out.String(); !strings.Contains(s, "jag decode BLOB") || !strings.Contains(s, "jag decode failed: no snapshot") {
 		t.Errorf("got %q", s)
 	}
 }

@@ -82,10 +82,11 @@ func decodeTempPath(tmpDir, label string) string {
 	return filepath.Join(tmpDir, "nodus-decode-"+safe+".txt")
 }
 
-// fallbackBody is shown when jag decode fails (no local snapshot): the raw blob
-// plus the where-to-decode hint, mirroring renderPanic's fallback.
-func fallbackBody(blob string) string {
-	return fmt.Sprintf("(no local snapshot — decode where the image was built)\njag decode %s", blob)
+// fallbackBody is shown when jag decode fails: the raw blob plus a hint
+// explaining why it could not be decoded (snapshot not retained vs. a present
+// snapshot whose decode failed), mirroring renderPanic's fallback.
+func fallbackBody(blob string, decErr error) string {
+	return fmt.Sprintf("%s\njag decode %s", decodeHint(blob, decErr), blob)
 }
 
 // decodePresenter shows a decoded trace (or an error) to the operator. The seam
@@ -160,7 +161,7 @@ func runDecode(p decodePresenter, dec panicDecoder, rawurl string) error {
 	}
 	trace, derr := dec.Decode(blob)
 	if derr != nil {
-		return p.Present(title, fallbackBody(blob))
+		return p.Present(title, fallbackBody(blob, derr))
 	}
 	return p.Present(title, trace)
 }

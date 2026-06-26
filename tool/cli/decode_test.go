@@ -105,10 +105,12 @@ func TestRenderPanicNoTrailingBlankLine(t *testing.T) {
 }
 
 func TestRenderPanicFallback(t *testing.T) {
+	// An unparseable blob (no extractable program uuid): surface the decoder's
+	// own error rather than guessing it's a missing snapshot.
 	var b bytes.Buffer
 	renderPanic(&b, apiclient.DataRow{TS: 100, Kind: "panic", Text: "BLOB"}, localDecoder{ok: false})
 	s := b.String()
-	if !strings.Contains(s, "no local snapshot") || !strings.Contains(s, "jag decode BLOB") {
+	if !strings.Contains(s, "jag decode failed: no snapshot") || !strings.Contains(s, "jag decode BLOB") {
 		t.Errorf("got %q", s)
 	}
 }
