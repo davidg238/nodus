@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/davidg238/nodus/tool/build"
 	"github.com/davidg238/porta/devsdk/exec"
 	"github.com/davidg238/porta/devsdk/provision"
 )
@@ -56,6 +57,13 @@ func Flash(ex *exec.Executor, out io.Writer, o Opts) error {
 	}
 	if _, err := ex.Run("relocate supervisor (-m32)", "toit", "tool", "snapshot-to-image", "-m32", "--format=binary", "-o", img, snap); err != nil {
 		return err
+	}
+	// Retain the supervisor snapshot in jag's decode cache before the temp dir is
+	// removed, so a later panic from this flashed (non-OTA) supervisor decodes
+	// locally — mirrors the OTA deploy path. Best-effort: a retain failure just
+	// means that panic must be decoded on the build host, so warn and continue.
+	if _, rerr := build.RetainSnapshot(ex, snap); rerr != nil {
+		fmt.Fprintf(out, "warning: supervisor snapshot not retained for panic decode: %v\n", rerr)
 	}
 	// 3. Install supervisor as boot container.
 	if _, err := ex.Run("install supervisor (boot container)", "toit", "tool", "firmware", "-e", envCopy, "container", "install", "supervisor", img); err != nil {
