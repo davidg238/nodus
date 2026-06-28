@@ -13,6 +13,10 @@ import .profile_service show ProfileControlServiceClient ProfileResultServiceCli
 
 /** Profiler cutoff in per-mille (entries below this share are dropped). Matches the SDK default. */
 PROFILE-CUTOFF ::= 10
+/** Profile window used when an armed goal carries a non-positive duration_s. */
+DEFAULT-PROFILE-S ::= 10
+/** How often the run-loop watcher polls the profile goal. */
+PROFILE-POLL-MS ::= 1000
 
 /**
 Deep-sleep apps: wraps a single wake's $block. Reads the profile goal for $app once; if
@@ -46,6 +50,34 @@ profile-wake app/string [block] -> any:
     return result
   finally:
     Profiler.uninstall
+
+/**
+Run-loop apps: spawns a background task that polls the profile goal for $app and, each
+  time a fresh run is armed (a run_id it has not yet served), profiles for the commanded
+  window (capped — DEFAULT-PROFILE-S when duration_s <= 0) and submits the encoded result.
+  Returns immediately; the watcher lives for the app's lifetime. Idempotent per run_id, so
+  a goal that stays armed is profiled once, not every poll.
+*/
+profilable app/string -> none:
+  task::
+    control := ProfileControlServiceClient
+    control.open
+    seen/int := -1
+    while true:
+      exception := catch:
+        g := control.goal app
+        if g != null and g["run_id"] != seen:
+          seen = g["run_id"]
+          dur := g["duration_s"] > 0 ? g["duration_s"] : DEFAULT-PROFILE-S
+          Profiler.install true
+          Profiler.start
+          sleep (Duration --s=dur)
+          Profiler.stop
+          blob := Profiler.encode app PROFILE-CUTOFF
+          Profiler.uninstall
+          submit-result_ app blob
+      if exception != null: break
+      sleep --ms=PROFILE-POLL-MS
 
 /** Submits $blob for $app to the supervisor's ProfileResultService. */
 submit-result_ app/string blob/ByteArray -> none:

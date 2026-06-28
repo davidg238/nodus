@@ -5,7 +5,7 @@ import expect show *
 import nodus.profile_service show
     ProfileControlServiceClient ProfileControlServiceProvider
     ProfileResultServiceClient ProfileResultServiceProvider
-import nodus.profiling show profile-wake
+import nodus.profiling show profile-wake profilable
 
 main:
   spawn::
@@ -13,7 +13,7 @@ main:
     pc.install
     pr := ProfileResultServiceProvider
     pr.install
-    sleep (Duration --s=6)
+    sleep (Duration --s=10)
     pc.uninstall
     pr.uninstall
   sleep --ms=200
@@ -68,3 +68,22 @@ main:
 
   drainer.close
   print "profile-wake OK"
+
+  // --- run-loop watcher: a fresh arm triggers exactly one profile + submit ---
+  d2 := ProfileResultServiceClient
+  d2.open
+  profilable "loop"                       // spawns the background watcher
+  sleep --ms=300                          // let it poll once while disarmed
+  expect-equals 0 d2.drain.size           // disarmed → nothing
+
+  a2 := ProfileControlServiceClient
+  a2.open
+  a2.arm "loop" --duration-s=1 --continuous=false --run-id=1
+  a2.close
+  sleep (Duration --s=3)                  // 1s profile window + poll slack
+  out2 := d2.drain
+  expect-equals 1 out2.size               // exactly one submit for the run
+  expect-equals "loop" out2[0]["app"]
+  expect (out2[0]["blob"].size > 0)
+  d2.close
+  print "profilable OK"
