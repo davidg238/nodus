@@ -44,9 +44,10 @@ profile-wake app/string [block] -> any:
       result = block.call
     finally:
       Profiler.stop
-    // Reached only if block.call did NOT throw: encode + submit the completed wake.
-    blob := Profiler.encode app PROFILE-CUTOFF
-    submit-result_ app blob
+    // Delivery is a side-channel: a failed encode/submit must not crash the app.
+    catch --trace:
+      blob := Profiler.encode app PROFILE-CUTOFF
+      submit-result_ app blob
     return result
   finally:
     Profiler.uninstall
@@ -72,16 +73,19 @@ profilable app/string -> none:
         if exception != null: break
         if g != null and g["run_id"] != seen:
           seen = g["run_id"]
-          dur := g["duration_s"] > 0 ? g["duration_s"] : DEFAULT-PROFILE-S
-          Profiler.install true
-          try:
-            Profiler.start
-            sleep (Duration --s=dur)
-            Profiler.stop
-            blob := Profiler.encode app PROFILE-CUTOFF
-            submit-result_ app blob
-          finally:
-            Profiler.uninstall
+          // A transient encode/submit failure must not kill the watcher (that would
+          // silently disable profiling for this app until reboot); log and keep polling.
+          catch --trace:
+            dur := g["duration_s"] > 0 ? g["duration_s"] : DEFAULT-PROFILE-S
+            Profiler.install true
+            try:
+              Profiler.start
+              sleep (Duration --s=dur)
+              Profiler.stop
+              blob := Profiler.encode app PROFILE-CUTOFF
+              submit-result_ app blob
+            finally:
+              Profiler.uninstall
         sleep --ms=PROFILE-POLL-MS
     finally:
       // The provider may already be gone (teardown), so closing can throw too — that is

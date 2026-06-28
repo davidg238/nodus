@@ -709,6 +709,7 @@ Drains buffered profile results (a client call to the spawned ProfileResultServi
   else is traced. No-op (no radio bring-up) when nothing is buffered.
 */
 flush-profile-results_ id/string gw/GatewayConfig -> none:
+  // Unlike flush-telemetry_, transient gateway errors here are not surfaced to poll_timeouts — profile delivery is a best-effort diagnostic side-channel.
   catch --trace=(: | ex _ | not transient-gateway-error ex):
     rclient := ProfileResultServiceClient
     rclient.open
