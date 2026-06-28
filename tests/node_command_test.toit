@@ -85,3 +85,24 @@ main:
   goal = {:}
   apply-to-goal goal fwd          // set-forward is a no-op on the goal plane
   expect goal.is-empty
+
+  // profile start: verb + accessors decode; duration_s/continuous carried.
+  ps := NodeCommand.decode "{\"verb\":\"profile\",\"name\":\"app\",\"action\":\"start\",\"duration_s\":15,\"continuous\":true}".to-byte-array
+  expect ps.is-profile
+  expect-not ps.is-run
+  expect-not ps.is-stop
+  expect-equals "app" ps.name
+  expect-equals "start" ps.action
+  expect-equals 15 ps.duration-s
+  expect-equals true ps.continuous
+
+  // profile stop: action stop, defaults for the start-only fields.
+  pstop := NodeCommand.decode "{\"verb\":\"profile\",\"name\":\"app\",\"action\":\"stop\"}".to-byte-array
+  expect pstop.is-profile
+  expect-equals "stop" pstop.action
+  expect-equals 0 pstop.duration-s
+  expect-equals false pstop.continuous
+
+  // run/stop predicates (used by the supervisor's honest dispatch).
+  expect (NodeCommand.decode "{\"verb\":\"run\",\"name\":\"x\",\"crc\":1,\"size\":1}".to-byte-array).is-run
+  expect (NodeCommand.decode "{\"verb\":\"stop\",\"name\":\"x\"}".to-byte-array).is-stop

@@ -12,6 +12,7 @@ VERB-SET ::= "set"
 VERB-SET-MODE ::= "set-mode"
 VERB-SET-NAME ::= "set-name"
 VERB-REBOOT ::= "reboot"
+VERB-PROFILE ::= "profile"
 
 /** One command pulled from the gateway, as a verb plus its argument map. */
 class NodeCommand:
@@ -38,6 +39,12 @@ class NodeCommand:
   config-key -> string?: return args.get "key"
   config-value -> any: return args.get "value"
   mode -> string?: return args.get "mode"
+  is-run -> bool: return verb == VERB-RUN
+  is-stop -> bool: return verb == VERB-STOP
+  is-profile -> bool: return verb == VERB-PROFILE
+  action -> string?: return args.get "action"
+  duration-s -> int: return args.get "duration_s" --if-absent=: 0
+  continuous -> bool: return args.get "continuous" --if-absent=: false
 
 /**
 Applies $command to the goal-app map $goal (name → {"size","crc","triggers",
