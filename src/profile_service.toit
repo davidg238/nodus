@@ -52,3 +52,42 @@ class ProfileControlServiceProvider extends services.ServiceProvider
   arm app/string --duration-s/int --continuous/bool --run-id/int -> none:
     goals_[app] = {"action": "start", "duration_s": duration-s, "continuous": continuous, "run_id": run-id}
   disarm app/string -> none: goals_.remove app
+
+interface ProfileResultService:
+  static SELECTOR ::= services.ServiceSelector
+      --uuid="9659f33d-04b2-4e14-9ac2-2f49e3c2d2ba"
+      --major=1
+      --minor=0
+  /** Hands the supervisor app $app's encoded profile $blob for northbound delivery. */
+  submit app/string blob/ByteArray -> none
+  static SUBMIT-INDEX ::= 0
+  /** Returns buffered {"app","blob"} results and empties the buffer (supervisor → provider). */
+  drain -> List
+  static DRAIN-INDEX ::= 1
+
+class ProfileResultServiceClient extends services.ServiceClient implements ProfileResultService:
+  static SELECTOR ::= ProfileResultService.SELECTOR
+  constructor selector/services.ServiceSelector=SELECTOR:
+    assert: selector.matches SELECTOR
+    super selector
+
+  submit app/string blob/ByteArray -> none: invoke_ ProfileResultService.SUBMIT-INDEX [app, blob]
+  drain -> List: return invoke_ ProfileResultService.DRAIN-INDEX null
+
+class ProfileResultServiceProvider extends services.ServiceProvider
+    implements ProfileResultService services.ServiceHandler:
+  pending_/List := []
+  constructor:
+    super "porta/profile-result" --major=1 --minor=0
+    provides ProfileResultService.SELECTOR --handler=this
+
+  handle index/int arguments/any --gid/int --client/int -> any:
+    if index == ProfileResultService.SUBMIT-INDEX: return submit arguments[0] arguments[1]
+    if index == ProfileResultService.DRAIN-INDEX: return drain
+    unreachable
+
+  submit app/string blob/ByteArray -> none: pending_.add {"app": app, "blob": blob}
+  drain -> List:
+    out := pending_
+    pending_ = []
+    return out
