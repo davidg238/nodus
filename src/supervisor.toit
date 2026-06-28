@@ -35,7 +35,8 @@ import .config_store show load-config save-config set-config
 import .forward_policy show resolve-forward-policy load-forward-policy save-forward-policy should-ship stream-due
 import .control_service show ControlServiceProvider
 import .profile_service show
-    ProfileControlServiceClient ProfileControlServiceProvider ProfileResultServiceProvider
+    ProfileControlServiceClient ProfileControlServiceProvider
+    ProfileResultServiceProvider ProfileResultServiceClient
 import .watchdog_service show WatchdogServiceProvider
 import .gateway_config show GatewayConfig resolve-gateway-config KEY-GROUP
 import .wake_arm show WakeArm resolve-wake-arm
@@ -162,6 +163,7 @@ main:
   // Its transient-degraded bool return is ignored here: deep-sleep keeps no per-window
   // poll_timeouts counter (a failed wake delivers no report anyway).
   flush-telemetry_ bucket id gw
+  flush-profile-results_ id gw
 
   // Arm the next wake from the settled post-observe pin levels (a door that closed during
   // the observe window must arm for OPEN, not the level read at wake).
@@ -447,6 +449,7 @@ run-always-on bucket/storage.Bucket inventory/Inventory id/string max-asleep-s/i
             due[s] = true
             last-ship[s] = now-us
         flush-transient = flush-telemetry_ bucket id gw --due=due
+        flush-profile-results_ id gw
     // Count once: a TFTP transient inside the flush surfaces via flush-transient (flush
     // already WARNed); an expired FLUSH-CAP re-throws out of flush's internal catch and
     // surfaces as flush-e — never both.
@@ -697,3 +700,28 @@ flush-telemetry_ bucket/storage.Bucket id/string gw/GatewayConfig --due/Map?=nul
     log.warn "telemetry flush hit gateway timeout" --tags={"err": "$e"}
     return true
   return false
+
+/**
+Drains buffered profile results (a client call to the spawned ProfileResultService) and
+  ships each as a raw "profile?id=" WRQ — the blob is porta's verbatim Profiler.encode
+  bytes; porta correlates it to the node's armed session and assigns the seq. Best-effort,
+  mirroring flush-telemetry_: an expected gateway transient is degraded to a WARN, anything
+  else is traced. No-op (no radio bring-up) when nothing is buffered.
+*/
+flush-profile-results_ id/string gw/GatewayConfig -> none:
+  catch --trace=(: | ex _ | not transient-gateway-error ex):
+    rclient := ProfileResultServiceClient
+    rclient.open
+    pending := []
+    try:
+      pending = rclient.drain
+    finally:
+      rclient.close
+    if pending.is-empty: return
+    gw-client := (WifiTransport --host=gw.host --port=gw.port).connect
+    try:
+      pending.do: | p/Map |
+        gw-client.put "profile?id=$id" p["blob"]
+        print "supervisor: shipped profile result for $(p["app"]) ($(p["blob"].size) B)"
+    finally:
+      gw-client.close
