@@ -62,22 +62,31 @@ profilable app/string -> none:
   task::
     control := ProfileControlServiceClient
     control.open
-    seen/int := -1
-    while true:
-      exception := catch:
-        g := control.goal app
+    try:
+      seen/int := -1
+      while true:
+        g/Map? := null
+        // The control provider lives for the supervisor's lifetime; a throw here
+        // means it's gone (teardown), so the watcher exits cleanly.
+        exception := catch: g = control.goal app
+        if exception != null: break
         if g != null and g["run_id"] != seen:
           seen = g["run_id"]
           dur := g["duration_s"] > 0 ? g["duration_s"] : DEFAULT-PROFILE-S
           Profiler.install true
-          Profiler.start
-          sleep (Duration --s=dur)
-          Profiler.stop
-          blob := Profiler.encode app PROFILE-CUTOFF
-          Profiler.uninstall
-          submit-result_ app blob
-      if exception != null: break
-      sleep --ms=PROFILE-POLL-MS
+          try:
+            Profiler.start
+            sleep (Duration --s=dur)
+            Profiler.stop
+            blob := Profiler.encode app PROFILE-CUTOFF
+            submit-result_ app blob
+          finally:
+            Profiler.uninstall
+        sleep --ms=PROFILE-POLL-MS
+    finally:
+      // The provider may already be gone (teardown), so closing can throw too — that is
+      // the normal exit path, not a fault.
+      catch: control.close
 
 /** Submits $blob for $app to the supervisor's ProfileResultService. */
 submit-result_ app/string blob/ByteArray -> none:
