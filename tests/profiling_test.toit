@@ -1,0 +1,43 @@
+// Copyright (c) 2026 Ekorau LLC
+
+// tests/profiling_test.toit — the app-side opt-in profiling shim.
+import expect show *
+import nodus.profile_service show
+    ProfileControlServiceClient ProfileControlServiceProvider
+    ProfileResultServiceClient ProfileResultServiceProvider
+import nodus.profiling show profile-wake
+
+main:
+  spawn::
+    pc := ProfileControlServiceProvider
+    pc.install
+    pr := ProfileResultServiceProvider
+    pr.install
+    sleep (Duration --s=3)
+  sleep --ms=200
+
+  drainer := ProfileResultServiceClient
+  drainer.open
+
+  // Disarmed: the block runs, nothing is submitted.
+  ran := false
+  r1 := profile-wake "app": ran = true; 42
+  expect ran
+  expect-equals 42 r1
+  expect-equals 0 drainer.drain.size
+
+  // Armed: the block runs AND a non-empty blob is submitted for the app.
+  arm := ProfileControlServiceClient
+  arm.open
+  arm.arm "app" --duration-s=10 --continuous=false --run-id=1
+  arm.close
+  ran2 := false
+  r2 := profile-wake "app": (for i := 0; i < 50000; i++: ran2 = true); 99
+  expect ran2
+  expect-equals 99 r2
+  out := drainer.drain
+  expect-equals 1 out.size
+  expect-equals "app" out[0]["app"]
+  expect (out[0]["blob"].size > 0)
+  drainer.close
+  print "profile-wake OK"
