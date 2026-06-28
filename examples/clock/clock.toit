@@ -11,6 +11,7 @@ import font show Font
 import font_x11_adobe.typewriter_24_bold as time-glyphs
 import font_x11_adobe.typewriter_12 as date-glyphs
 import fw_keyboard show Keyboard-Driver
+import nodus.profiling show profilable
 import pixel-display show *
 import pixel-display.true-color show WHITE
 import .clock_format show format-time format-date seconds-to-next-minute
@@ -42,6 +43,8 @@ main:
   display.add time-label
   display.add date-label
   display.draw
+
+  profilable "clock"  // opt-in to porta's profile verb; spawns a background watcher task.
 
   last-time := time-str
   last-date := date-str
