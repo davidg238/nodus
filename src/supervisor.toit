@@ -34,6 +34,8 @@ import .telemetry_codec show build-data-body
 import .config_store show load-config save-config set-config
 import .forward_policy show resolve-forward-policy load-forward-policy save-forward-policy should-ship stream-due
 import .control_service show ControlServiceProvider
+import .profile_service show
+    ProfileControlServiceClient ProfileControlServiceProvider ProfileResultServiceProvider
 import .watchdog_service show WatchdogServiceProvider
 import .gateway_config show GatewayConfig resolve-gateway-config KEY-GROUP
 import .wake_arm show WakeArm resolve-wake-arm
@@ -254,9 +256,14 @@ poll-and-reconcile bucket/storage.Bucket inventory/Inventory id/string max-aslee
         set-config config command.app command.config-key command.config-value
         save-config bucket config
         print "supervisor: set $(command.app).$(command.config-key) = $(command.config-value)"
-      else:
+      else if command.is-run or command.is-stop:
         apply-to-goal goal-map command
         print "supervisor: applied $command.verb $(command.name)"
+      else if command.is-profile:
+        apply-profile command
+        print "supervisor: profile $(command.action) $(command.name)"
+      else:
+        print "supervisor: ignored unknown verb $command.verb"
 
     goal := GoalState.parse (json.encode {"apps": goal-map})
     recon := inventory.reconcile goal
@@ -601,7 +608,11 @@ spawn-remoting_ -> none:
       config-bucket := storage.Bucket.open --flash BUCKET-NAME
       control := ControlServiceProvider:: load-config config-bucket
       control.install
-      print "supervisor: print + log + telemetry + trace + control providers registered"
+      pc := ProfileControlServiceProvider
+      pc.install
+      pr := ProfileResultServiceProvider
+      pr.install
+      print "supervisor: print + log + telemetry + trace + control + profile providers registered"
       while true: sleep (Duration --s=3600)  // outlive the wake window; deep-sleep ends it
 
 /**
@@ -613,6 +624,27 @@ Records a supervisor-originated watchdog lifecycle line at the given $level via
 */
 log-watchdog-event_ text/string --level/int=log.WARN-LEVEL -> none:
   log.log level text
+
+// Node-internal monotonic run id stamped onto each arm so the run-loop watcher can tell
+// a fresh arm from a still-standing goal. Never on the wire (porta correlates by session).
+profile-run-id_ := 0
+
+/**
+Applies a `profile` command by arming or disarming the app's goal in ProfileControlService
+  (the supervisor is a write-client; the remoting provider holds the goal). `start` stamps a
+  fresh run id; `stop` clears the goal.
+*/
+apply-profile command/NodeCommand -> none:
+  control := ProfileControlServiceClient
+  control.open
+  try:
+    if command.action == "stop":
+      control.disarm command.name
+    else:
+      profile-run-id_++
+      control.arm command.name --duration-s=command.duration-s --continuous=command.continuous --run-id=profile-run-id_
+  finally:
+    control.close
 
 // Maps an enriched wire entry to its policy stream key, or null for the always-deliver
 // subset (panic). metric → "telemetry", print → "print", log → "log".
