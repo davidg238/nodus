@@ -13,7 +13,9 @@ main:
     pc.install
     pr := ProfileResultServiceProvider
     pr.install
-    sleep (Duration --s=3)
+    sleep (Duration --s=6)
+    pc.uninstall
+    pr.uninstall
   sleep --ms=200
 
   drainer := ProfileResultServiceClient
@@ -39,5 +41,30 @@ main:
   expect-equals 1 out.size
   expect-equals "app" out[0]["app"]
   expect (out[0]["blob"].size > 0)
+
+  // Throwing wake: the profiler is uninstalled and NO result is submitted for a wake
+  // whose block threw — the exception propagates and leaves no leaked profiler state.
+  arm2 := ProfileControlServiceClient
+  arm2.open
+  arm2.arm "app" --duration-s=10 --continuous=false --run-id=2
+  arm2.close
+  expect-throw "boom": profile-wake "app": throw "boom"
+  expect-equals 0 drainer.drain.size
+
+  // The profiler is usable again after the thrown wake (clean install/uninstall state):
+  // a normal armed wake still profiles and submits exactly one non-empty blob.
+  arm3 := ProfileControlServiceClient
+  arm3.open
+  arm3.arm "app" --duration-s=10 --continuous=false --run-id=3
+  arm3.close
+  ran3 := false
+  r3 := profile-wake "app": (for i := 0; i < 50000; i++: ran3 = true); 7
+  expect ran3
+  expect-equals 7 r3
+  out3 := drainer.drain
+  expect-equals 1 out3.size
+  expect-equals "app" out3[0]["app"]
+  expect (out3[0]["blob"].size > 0)
+
   drainer.close
   print "profile-wake OK"

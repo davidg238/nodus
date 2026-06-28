@@ -33,16 +33,19 @@ profile-wake app/string [block] -> any:
   if g == null: return block.call
 
   Profiler.install true
-  result/any := null
   try:
-    Profiler.start
-    result = block.call
+    result/any := null
+    try:
+      Profiler.start
+      result = block.call
+    finally:
+      Profiler.stop
+    // Reached only if block.call did NOT throw: encode + submit the completed wake.
+    blob := Profiler.encode app PROFILE-CUTOFF
+    submit-result_ app blob
+    return result
   finally:
-    Profiler.stop
-  blob := Profiler.encode app PROFILE-CUTOFF
-  Profiler.uninstall
-  submit-result_ app blob
-  return result
+    Profiler.uninstall
 
 /** Submits $blob for $app to the supervisor's ProfileResultService. */
 submit-result_ app/string blob/ByteArray -> none:
