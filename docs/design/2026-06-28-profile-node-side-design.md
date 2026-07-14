@@ -2,7 +2,7 @@
 
 Status: approved 2026-06-28 (brainstormed with David). porta side is **done**
 (`profile` command verb, `profile_session`/`profile_result` store, `profile?id=`
-WRQ ingest, CLI/web/API — see porta `docs/superpowers/specs/2026-06-26-profile-verb-design.md`).
+WRQ ingest, CLI/web/API — see porta `docs/design/2026-06-26-profile-verb-design.md`).
 This spec is the **node-side** half: how a nodus node honours `profile start`/`stop`,
 runs the Toit profiler inside the *app* container, and ships the encoded result back.
 

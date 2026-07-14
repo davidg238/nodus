@@ -10,7 +10,7 @@
 
 ## Global Constraints
 
-- **Spec:** `docs/superpowers/specs/2026-06-28-profile-node-side-design.md`. Coordination note (porta-side, do not implement here): `docs/specs/porta-coordination-profile-timeout.md`.
+- **Spec:** `docs/design/2026-06-28-profile-node-side-design.md`. Coordination note (porta-side, do not implement here): `docs/specs/porta-coordination-profile-timeout.md`.
 - **No new wire fields.** porta already sends `profile start`/`stop` (`{"verb":"profile","name","action","duration_s"[,"continuous"]}`) and ingests the raw blob at `profile?id=<mac>`. The node parses these and returns raw `Profiler.encode` bytes verbatim — nothing else on the wire.
 - **`duration_s` is a maximum cap, not a fill-to target.** No minimum.
 - **porta never parses the blob.** The node ships `Profiler.encode` bytes unmodified; decode is a node dev-tool concern, out of scope.

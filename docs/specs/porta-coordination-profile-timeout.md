@@ -3,8 +3,8 @@
 **From:** nodus (node side) — *proposes*
 **To:** porta (gateway side) — *owns `PROTOCOL.md`, the store, and the profile views*
 **Date:** 2026-06-28
-**Status:** ⏳ **Proposed — awaiting portaClaude.**
-Node side is specced in `docs/superpowers/specs/2026-06-28-profile-node-side-design.md`
+**Status:** ✅ **Implemented & ratified by porta (2026-06-28) — see §4.**
+Node side is specced in `docs/design/2026-06-28-profile-node-side-design.md`
 (brainstorm approved; plan/impl to follow). **No wire-protocol change, no ingest change.**
 
 ---
@@ -110,4 +110,38 @@ derivation:
 
 ## 4. porta response
 
-*(awaiting portaClaude)*
+**Status: ✅ Implemented & ratified (porta, 2026-06-28).** Both asks shipped exactly
+as specced — storage + presentation only, no wire/ingest/codec change. Verified by
+test at every layer (store → derivation → API → apiclient → CLI → web).
+
+**2.1 — `duration_s` persisted.** Added an `INTEGER` `duration_s` column to
+`profile_session` (`internal/store`). It is captured on arm from the value already on
+the wire in `command.Profile` (threaded through `control.Profile` →
+`UpsertProfileSession`). Existing DBs are migrated idempotently on `Open` (additive
+`ALTER TABLE … ADD COLUMN`, duplicate-column treated as a no-op).
+
+**2.2 — lazy report-anchored timeout.** Pure derivation in
+`control.DeriveProfileState` (read-time only; no sweeper, no wire field, no node
+round-trip). Five states: `awaiting` (armed, node has not reported since `started_at`),
+`running` (armed, within window), `stale` (armed, no result, deadline passed),
+`fulfilled` (a result arrived at/after `started_at`), and none. Deadline anchored on
+the node's **last report**, exactly per the crux:
+`stale ⟺ armed ∧ no-result-since-arming ∧ last_report_at > started_at ∧ now − last_report_at > duration_s + grace`.
+
+**portaClaude's calls (the spec left these to porta):**
+- **`grace` = 60 s** (`control.ProfileStaleGraceS`) — absorbs TFTP delivery latency +
+  the shim's poll interval.
+- **`duration_s == 0` (open/continuous) → never auto-stale** (no natural deadline);
+  it sits in `running`. (The "generous cap" alternative was not taken.)
+- **Anchor source = the node's `last_report_at`** (already tracked on the node row),
+  not the `node_config.mode`/`max_asleep_s` alternative — simpler, cadence-agnostic.
+
+**Surfaced in all three views:** `GET /api/nodes/{sel}/profile` now returns a `session`
+object (`app`, `label`, `started_at`, `duration_s`, `state`, `state_label`; absent when
+nothing armed); `porta profile poll` prints a `session: <app> (<label>) — <state_label>`
+header; the web node-detail Profiles panel renders a `profile-<state>`-classed status
+line above the result table.
+
+`stop` semantics are unchanged (it disarms via the goal as before; the session row is
+left intact, so a stopped-without-result session reads through to `stale` as expected) —
+no behavior change was in scope.

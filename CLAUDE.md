@@ -51,3 +51,17 @@ the firmware's SDK version). Target board: classic ESP32 (Xtensa). Invoke the To
 **Always-on vin.** vin currently ships as a `boot × run-once` example; the real PM1006
 sensor emits frames in bursts, so a run-once 8-samples-per-wake cycle can't reliably
 complete. The always-on (`run-loop`) direction is the next milestone.
+
+## Docs convention (2026-07-14)
+
+- **Design specs are decision records** and live in `docs/design/` (moved from
+  `docs/superpowers/specs/` on 2026-07-14). When a superpowers skill (e.g. brainstorming)
+  says to save a design to `docs/superpowers/specs/`, save it to `docs/design/` instead —
+  this instruction overrides the skill's default path.
+- **Implementation plans** stay in `docs/superpowers/plans/` — execution scaffolding,
+  historical once the work closes.
+- **Promotion rule — part of every close-out.** Work is not closed until its durable
+  knowledge is promoted to a mainline document of record (`docs/ARCHITECTURE.md`,
+  `docs/NODE-LIFECYCLE.md`, etc.). The dated design doc stays behind as the historical "why".
+- Cross-repo document map for the fleet program:
+  `~/workspace/tuvm/review/DOCMAP.md` (regenerate with `~/workspace/tuvm/tools/docmap.sh`).

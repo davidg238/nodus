@@ -8,7 +8,7 @@
 
 **Tech Stack:** Toit (SDK pinned v2.0.0-alpha.192), host tests via `toit tests/<name>_test.toit`, `nodus` Go CLI for flashing, local `porta serve` for the HW outage drill.
 
-**Spec:** `docs/superpowers/specs/2026-06-12-timeout-classification-forward-echo-design.md`
+**Spec:** `docs/design/2026-06-12-timeout-classification-forward-echo-design.md`
 
 **Branch:** work on `feat/timeout-classification-forward-echo` off `master`; one commit per task.
 
